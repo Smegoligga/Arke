@@ -34,6 +34,10 @@ pub(crate) struct Args {
     pub(crate) page: Option<Page>,
     /// Undo the folder handler registration, then exit
     pub(crate) restore_explorer: bool,
+    /// Undo the Open/Save dialog COM proxy registration, then exit (`--restore-dialogs`)
+    pub(crate) restore_dialogs: bool,
+    /// Open a modal Open/Save file picker window answering on this named pipe (`--pick <pipe>`)
+    pub(crate) pick: Option<String>,
     /// A window of its own, not a tab in the window used last (`--new-window`)
     pub(crate) new_window: bool,
     /// Search the whole computer for this text in the window that opens (`--search <text>`)
@@ -95,6 +99,8 @@ fn parse_args_from(mut it: impl Iterator<Item = std::ffi::OsString>) -> Args {
         background: false,
         page: None,
         restore_explorer: false,
+        restore_dialogs: false,
+        pick: None,
         new_window: false,
         search: None,
         embedding: false,
@@ -120,6 +126,13 @@ fn parse_args_from(mut it: impl Iterator<Item = std::ffi::OsString>) -> Args {
             // registry.
             Some("--home") => {}
             Some("--restore-explorer") => args.restore_explorer = true,
+            Some("--restore-dialogs") => args.restore_dialogs = true,
+            Some("--pick") => {
+                args.pick = it
+                    .next()
+                    .and_then(|s| s.into_string().ok())
+                    .filter(|s| arke_dialog::proto::is_pick_pipe(s));
+            }
             Some(NEW_WINDOW_ARG) => args.new_window = true,
             // Text to search for; a missing or empty one is ignored.
             Some("--search") => {
@@ -297,6 +310,19 @@ mod arg_tests {
         assert!(args.page.is_none() && args.path.is_none() && !args.restore_explorer);
         let args = parse(&["--restore-explorer"]);
         assert!(args.restore_explorer && args.path.is_none() && args.page.is_none());
+        let args = parse(&["--restore-dialogs"]);
+        assert!(args.restore_dialogs && args.path.is_none() && args.page.is_none());
+    }
+
+    #[test]
+    fn pick_accepts_only_valid_pipe_names() {
+        let pipe = r"\\.\pipe\arke-pick-0123456789abcdef0123456789abcdef";
+        let args = parse(&["--pick", pipe]);
+        assert_eq!(args.pick.as_deref(), Some(pipe));
+        assert!(args.path.is_none());
+        let bad = parse(&["--pick", r"\\.\pipe\other-pipe"]);
+        assert!(bad.pick.is_none());
+        assert!(bad.path.is_none());
     }
 
     #[test]

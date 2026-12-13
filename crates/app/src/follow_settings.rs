@@ -428,3 +428,41 @@ fn apply_language(locale: &str, cx: &mut App) {
         cx.refresh_windows();
     }
 }
+
+/// "Open and Save dialogs": keeps Windows' per-user COM registration (`arke_dialog.dll`) and
+/// `%LOCALAPPDATA%\Arke\dialog-windows-apps.txt` in step with `Settings::replace_file_dialogs`
+/// and `Settings::dialog_windows_apps`. Runs on background threads; never touches the system in
+/// portable mode.
+pub(crate) fn follow_dialog_setting(store: &gpui::Entity<settings::SettingsStore>, cx: &mut App) {
+    if paths::is_portable() {
+        return;
+    }
+    let mut applied_on: Option<bool> = None;
+    let mut applied_apps: Option<Vec<String>> = None;
+    let mut apply = move |store: &settings::SettingsStore| {
+        if !store.loaded {
+            return;
+        }
+        let wanted = store.settings.replace_file_dialogs;
+        if applied_on != Some(wanted) {
+            let first = applied_on.is_none();
+            applied_on = Some(wanted);
+            explorer::spawn_thread("dialog-reg", move || {
+                if first {
+                    platform::dialog::startup_check(wanted);
+                } else if let Err(err) = platform::dialog::sync(wanted) {
+                    log::warn!("dialog proxy registration failed: {err}");
+                }
+            });
+        }
+        let apps = &store.settings.dialog_windows_apps;
+        if applied_apps.as_deref() != Some(apps.as_slice()) {
+            let copy = apps.clone();
+            applied_apps = Some(copy.clone());
+            crate::file_picker::mirror_windows_apps(copy);
+        }
+    };
+    apply(store.read(cx));
+    cx.observe(store, move |store, cx| apply(store.read(cx)))
+        .detach();
+}

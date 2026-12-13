@@ -529,6 +529,9 @@ impl Workspace {
     /// The window's title: the active tab's folder or page, as the taskbar and tools that read
     /// window titles (Listary, AutoHotkey) see it.
     pub(crate) fn window_title(&self, cx: &App) -> String {
+        if let Some(session) = &self.picker {
+            return session.window_title();
+        }
         let view = self.active_view();
         let page = self
             .page_title(view.entity_id())

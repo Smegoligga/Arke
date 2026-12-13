@@ -86,6 +86,8 @@ pub(crate) enum Request {
     /// asked the desktop's file manager for them while Arke is it (Linux:
     /// `platform/linux/takeover.rs`).
     Properties(Vec<(PathBuf, bool)>),
+    /// `arke.exe --pick <pipe>`: show an Open/Save file picker answering on `<pipe>`.
+    Pick(String),
 }
 
 /// The status byte that answers [`Request::Quit`] when file operations are running: Arke quits
@@ -127,6 +129,10 @@ pub(crate) fn encode(req: &Request) -> Vec<u8> {
         Request::Search(text) => {
             push_field(&mut w, &utf16("search"));
             push_field(&mut w, &utf16(text));
+        }
+        Request::Pick(pipe) => {
+            push_field(&mut w, &utf16("pick"));
+            push_field(&mut w, &utf16(pipe));
         }
         Request::Api(json) => {
             push_field(&mut w, &utf16("api"));
@@ -202,6 +208,7 @@ pub(crate) fn decode(bytes: &[u8]) -> Option<Request> {
         "quit" => Some(Request::Quit),
         "api" => Some(Request::Api(as_string(fields.next()?)?)),
         "search" => Some(Request::Search(as_string(fields.next()?)?)),
+        "pick" => Some(Request::Pick(as_string(fields.next()?)?)),
         "open" => {
             let path = as_path(fields.next()?);
             let bench = match as_string(fields.next()?)?.as_str() {
@@ -449,6 +456,12 @@ mod tests {
     #[test]
     fn search_requests_keep_their_text() {
         let req = Request::Search("annual report 日本語".to_owned());
+        assert_eq!(decode(&encode(&req)), Some(req));
+    }
+
+    #[test]
+    fn pick_requests_keep_their_pipe() {
+        let req = Request::Pick(r"\\.\pipe\arke-pick-0123456789abcdef0123456789abcdef".to_owned());
         assert_eq!(decode(&encode(&req)), Some(req));
     }
 

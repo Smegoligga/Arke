@@ -104,6 +104,7 @@ pub(crate) fn start_resident_service(
                 continue;
             }
             let quitting = matches!(request, Request::Quit);
+            let picking = matches!(request, Request::Pick(_));
             #[cfg(target_os = "linux")]
             cx.update(crate::platform::sys::apply_activation_token);
             let handled = cx.update(|cx| match request {
@@ -117,6 +118,10 @@ pub(crate) fn start_resident_service(
                 }
                 Request::Open(open) => handle_open(cx, &services, open, received),
                 Request::Search(text) => handle_search(cx, &services, text, received),
+                Request::Pick(pipe) => {
+                    crate::file_picker::begin(pipe, &services, cx);
+                    true
+                }
                 // Answered on the pipe thread.
                 Request::Api(_) => false,
             });
@@ -126,8 +131,9 @@ pub(crate) fn start_resident_service(
             } else {
                 handled.into()
             });
-            // No window came of it: back to sleep.
-            if !quitting {
+            // No window came of it: back to sleep (Pick opens its window asynchronously right
+            // after reading the request from the pipe).
+            if !quitting && !picking {
                 cx.update(crate::resident::enter_without_window);
             }
         }

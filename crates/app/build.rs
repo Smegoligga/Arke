@@ -135,6 +135,51 @@ fn pack_interface_texts(manifest: &Path) {
     }
 }
 
+/// Packs `arke_dialog.dll` (compressed with zlib) into `OUT_DIR/arke_dialog.dll.z` when
+/// `ARKE_EMBED_DIALOG_DLL_<ARCH>` or `ARKE_EMBED_DIALOG_DLL` is set (Windows release/embedded
+/// builds). Writes an empty file otherwise so dev builds stay fast and fall back to the sibling
+/// DLL next to `arke.exe`, and non-Windows builds keep compiling cleanly.
+fn pack_dialog_dll() {
+    use std::io::Write as _;
+    let out = PathBuf::from(std::env::var("OUT_DIR").unwrap_or_default()).join("arke_dialog.dll.z");
+    let is_windows = std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows");
+    let arch = std::env::var("CARGO_CFG_TARGET_ARCH")
+        .unwrap_or_default()
+        .to_ascii_uppercase();
+    let arch_var = format!("ARKE_EMBED_DIALOG_DLL_{arch}");
+    println!("cargo:rerun-if-env-changed={arch_var}");
+    println!("cargo:rerun-if-env-changed=ARKE_EMBED_DIALOG_DLL");
+    let dll_path = if is_windows {
+        std::env::var_os(&arch_var)
+            .filter(|v| !v.is_empty())
+            .or_else(|| std::env::var_os("ARKE_EMBED_DIALOG_DLL").filter(|v| !v.is_empty()))
+            .map(PathBuf::from)
+    } else {
+        None
+    };
+    let Some(dll_path) = dll_path else {
+        if let Err(e) = std::fs::write(&out, []) {
+            panic!("writing empty {}: {e}", out.display());
+        }
+        return;
+    };
+    println!("cargo:rerun-if-changed={}", dll_path.display());
+    let bytes = std::fs::read(&dll_path).unwrap_or_else(|e| {
+        panic!(
+            "cannot read embedded dialog DLL {}: {e}",
+            dll_path.display()
+        )
+    });
+    let packed = std::fs::File::create(&out).and_then(|file| {
+        let mut encoder = flate2::write::ZlibEncoder::new(file, flate2::Compression::best());
+        encoder.write_all(&bytes)?;
+        encoder.finish()
+    });
+    if let Err(e) = packed {
+        panic!("writing {}: {e}", out.display());
+    }
+}
+
 /// The highlights' pictures for What's new, built into the exe: the last released version with
 /// highlights' in `assets/whats_new` (`cargo xtask version` puts them there), and for an RC or
 /// nightly build
@@ -332,6 +377,7 @@ fn main() {
     whats_new_media(&manifest, &channel);
     pack_documents(&manifest.join("../.."));
     pack_interface_texts(&manifest);
+    pack_dialog_dll();
     delay_load();
 
     println!("cargo:rerun-if-changed=arke.rc");

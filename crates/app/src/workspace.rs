@@ -474,6 +474,8 @@ pub(crate) struct Workspace {
     look_seen: u32,
     /// How this window's start is timed; handed to the pane its first frame shows.
     start_clock: StartClock,
+    /// Open / Save file picker session when this window serves `arke_dialog.dll` (`file_picker.rs`).
+    picker: Option<Rc<crate::file_picker::PickSession>>,
 }
 
 impl Workspace {
@@ -590,7 +592,9 @@ impl Workspace {
             if !window.is_window_active() {
                 return;
             }
-            crate::session::activated(window.window_handle(), cx);
+            if !this.is_picker() {
+                crate::session::activated(window.window_handle(), cx);
+            }
             crate::platform::sys::sync_ui_settings(cx);
             // "Follow Windows" accent: the system color may have just changed.
             this.sync_look(window, cx);
@@ -684,6 +688,7 @@ impl Workspace {
             session: session_save::SessionSave::new(bounds),
             look_seen: theme::look(),
             start_clock: StartClock::for_window(started_at),
+            picker: None,
         };
         let pane = this.make_pane(start_path, bench, started_at, window, cx);
         this.tabs.push(Tab::new(pane));
@@ -762,16 +767,30 @@ impl Workspace {
             .get(self.active)
             .and_then(|tab| tab.panes.get(tab.active_pane))
             .map(|pane| Arc::clone(&pane.view.read(cx).places));
+        let picker_cfg = self
+            .picker
+            .as_ref()
+            .map(|s| (s.picker_filter(), s.req.show_hidden));
         let view = cx.new(|cx| {
             let mut explorer = Explorer::new(services, path, bench, started_at, window, cx);
             if let Some(known) = known {
                 explorer.places = known;
             }
+            if let Some((filter, show_hidden)) = picker_cfg {
+                explorer.set_picker_mode(filter, show_hidden, cx);
+            }
             explorer
         });
         let events = cx.subscribe_in(&view, window, Self::on_explorer_event);
-        // Tab titles and the sidebar follow the current folder.
-        let observe = cx.observe(&view, |_, _, cx| cx.notify());
+        // Tab titles, the sidebar, and picker filename sync follow the active pane.
+        let observe = cx.observe(&view, |this, view, cx| {
+            if let Some(session) = this.picker.clone()
+                && view.entity_id() == this.active_view().entity_id()
+            {
+                crate::file_picker::sync_name(this, &session, cx);
+            }
+            cx.notify();
+        });
         Pane {
             view,
             last: None,
@@ -784,6 +803,85 @@ impl Workspace {
     fn horizontal_tabs(cx: &App) -> bool {
         cx.try_global::<crate::settings::GlobalSettings>()
             .is_some_and(|g| g.0.read(cx).settings.tab_layout == TabLayout::Horizontal)
+    }
+
+    /// Active Open / Save picker session, if this window was opened for `arke_dialog.dll`.
+    pub(crate) fn picker(&self) -> Option<&Rc<crate::file_picker::PickSession>> {
+        self.picker.as_ref()
+    }
+
+    /// Whether this window is serving an external Open / Save dialog request.
+    pub(crate) const fn is_picker(&self) -> bool {
+        self.picker.is_some()
+    }
+
+    /// Whether tab actions (`Ctrl+T`, switching, reopening) are enabled in this window.
+    pub(super) fn tabs_allowed(&self, cx: &App) -> bool {
+        !self.is_picker()
+            || cx
+                .try_global::<crate::settings::GlobalSettings>()
+                .is_some_and(|g| g.0.read(cx).settings.dialog_show_tabs)
+    }
+
+    /// Whether split-pane / dual-pane actions are enabled in this window.
+    pub(super) fn split_allowed(&self, cx: &App) -> bool {
+        !self.is_picker()
+            || cx
+                .try_global::<crate::settings::GlobalSettings>()
+                .is_some_and(|g| g.0.read(cx).settings.dialog_full_toolbar)
+    }
+
+    /// Number of open tabs in this window.
+    pub(crate) const fn tab_count(&self) -> usize {
+        self.tabs.len()
+    }
+
+    /// Local folder paths currently displayed across all tabs in this window.
+    pub(crate) fn open_folder_paths(&self, cx: &App) -> Vec<PathBuf> {
+        self.tabs
+            .iter()
+            .filter_map(|tab| tab.view().read(cx).display_path().map(Path::to_path_buf))
+            .collect()
+    }
+
+    /// Attaches an Open / Save picker session to this window and configures every pane for it.
+    pub(crate) fn set_picker(
+        &mut self,
+        session: Rc<crate::file_picker::PickSession>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let filter = session.picker_filter();
+        let show_hidden = session.req.show_hidden;
+        let title = session.window_title();
+        self.picker = Some(session);
+        self.window_title.clone_from(&title);
+        window.set_window_title(&title);
+        for tab in &self.tabs {
+            for pane in &tab.panes {
+                pane.view.update(cx, |e, cx| {
+                    e.set_picker_mode(filter.clone(), show_hidden, cx);
+                });
+            }
+        }
+        if let Some(session) = self.picker.clone() {
+            crate::file_picker::sync_name(self, &session, cx);
+        }
+        cx.notify();
+    }
+
+    /// Updates the picker file-type filter across all panes of this window.
+    pub(crate) fn apply_picker_filter(
+        &self,
+        filter: crate::explorer::PickerFilter,
+        cx: &mut Context<Self>,
+    ) {
+        for tab in &self.tabs {
+            for pane in &tab.panes {
+                pane.view
+                    .update(cx, |e, cx| e.set_picker_filter(filter.clone(), cx));
+            }
+        }
     }
 }
 

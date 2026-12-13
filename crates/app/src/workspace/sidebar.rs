@@ -232,6 +232,9 @@ pub(super) struct SidebarProps {
     pub(super) whats_new_open: bool,
     /// The welcome page is showing in the active tab: Back closes it, changing nothing.
     pub(super) welcome_open: bool,
+    /// Open / Save file dialog mode: shows navigation essentials only (Favorites, This PC, Network)
+    /// and hides Explorer-only chrome (brand row, Home, Shelf, Recycle Bin, Tabs, Settings).
+    pub(super) picker_mode: bool,
     /// The window's active pane, whose places the sidebar lists and whose icons it draws.
     pub(super) view: Option<Entity<Explorer>>,
     /// Back's and Forward's tooltips, naming the folders they go to (`Workspace::nav_tip`).
@@ -943,6 +946,7 @@ impl Workspace {
             settings_open: self.settings_open(),
             whats_new_open: self.whats_new_open(),
             welcome_open: self.welcome_open(),
+            picker_mode: self.is_picker(),
             view: Some(self.active_view().clone()),
             nav_tips: (self.nav_tip(true, cx), self.nav_tip(false, cx)),
             workspace_name: self.shown_workspace_name(cx),
@@ -983,21 +987,22 @@ impl Sidebar {
     /// icons was (its right edge starting at the column's) while it fades in; it is in place and
     /// takes clicks from the first frame.
     fn render_full_sidebar(&self, window: &Window, cx: &mut Context<Self>) -> Div {
+        let picker = self.props.picker_mode;
         let body = div()
             .flex_1()
             .min_h_0()
             .w_full()
             .flex()
             .flex_col()
-            .children(self.render_brand_row(cx))
+            .children((!picker).then(|| self.render_brand_row(cx)).flatten())
             // Above the places while it is the first section (R-10); among them otherwise.
             .children(
-                Self::home_sticky(cx)
+                (!picker && Self::home_sticky(cx))
                     .then(|| self.render_home_button(false, cx))
                     .flatten(),
             )
             .child(self.render_places_and_tabs(cx))
-            .child(self.render_sidebar_footer(cx));
+            .children((!picker).then(|| self.render_sidebar_footer(cx)));
         self.expand_cue.slide(
             body,
             window,
@@ -1024,7 +1029,9 @@ impl Render for Sidebar {
             self.sections_flip_on.set(editing);
         }
         self.sections_flip.frame();
-        let collapsed = theme::sidebar_collapsed();
+        // Dialog mode controls sidebar visibility via `dialog_show_sidebar`, independent of the
+        // main Explorer's collapsed-rail state.
+        let collapsed = !self.props.picker_mode && theme::sidebar_collapsed();
         // The column takes its new width at once (see `Workspace::slide_sidebar`): only the full
         // sidebar slides, so the panes are laid out once, at their new size.
         let column = div()

@@ -264,6 +264,9 @@ impl Workspace {
                 self.opener_run = None;
             }
             self.active = ix;
+            if let Some(session) = self.picker.clone() {
+                crate::file_picker::sync_name(self, &session, cx);
+            }
             self.focus_active(window, cx);
             cx.notify();
         }
@@ -282,6 +285,9 @@ impl Workspace {
         if pane_ix < tab.panes.len() {
             tab.active_pane = pane_ix;
             self.active = tab_ix;
+            if let Some(session) = self.picker.clone() {
+                crate::file_picker::sync_name(self, &session, cx);
+            }
             self.focus_active(window, cx);
             cx.notify();
         }
@@ -305,7 +311,7 @@ impl Workspace {
         }
     }
 
-    pub(super) fn focus_active(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn focus_active(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.note_active(cx);
         let focus = self
             .page_focus(cx)
@@ -334,6 +340,10 @@ impl Workspace {
             return;
         }
         if self.tabs.len() == 1 {
+            if self.is_picker() {
+                crate::file_picker::cancel(self, window);
+                return;
+            }
             // By default the last tab closes the window, like File Explorer and browsers (#98).
             // The session keeps it, Home included, for the next start. The setting can keep the
             // window and show Home instead (#253, #255).
@@ -794,6 +804,23 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let ks = &event.keystroke;
+        if ks.key == "escape" && !ks.modifiers.modified() && self.is_picker() {
+            if self.picker().is_some_and(|s| s.close_popups()) {
+                cx.notify();
+                cx.stop_propagation();
+                return;
+            }
+            if self.picker().is_some_and(|s| s.overwrite_open()) {
+                crate::file_picker::dismiss_overwrite(self, window, cx);
+                cx.stop_propagation();
+                return;
+            }
+            if self.menu.is_none() && self.palette.open.is_none() && self.edit.is_none() {
+                crate::file_picker::cancel(self, window);
+                cx.stop_propagation();
+                return;
+            }
+        }
         if !ks.modifiers.control || ks.modifiers.alt || ks.modifiers.shift {
             return;
         }

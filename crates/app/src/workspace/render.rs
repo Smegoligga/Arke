@@ -67,20 +67,26 @@ impl Render for Workspace {
         self.welcome_follow_navigation(cx);
         // Once the pages followed the navigation: what the tab shows now is settled.
         self.keys_follow_content(window, cx);
-        Self::whats_new_on_startup(window, cx);
-        Self::welcome_on_startup(window, cx);
+        if !self.is_picker() {
+            Self::whats_new_on_startup(window, cx);
+            Self::welcome_on_startup(window, cx);
+        }
         self.save_session_if_changed(window, cx);
         self.refresh_compare(cx);
         let horizontal = Self::horizontal_tabs(cx);
         // The tabs on top and every section hidden: the sidebar has nothing to show, and its
         // column goes (the layout editor brings it back while open, the hidden ones faded).
-        let gone = horizontal && self.edit.is_none() && !theme::sidebar_collapsed() && {
-            let runs = super::sidebar::SectionRuns::of(true, cx);
-            !runs.sticky_home && !runs.above_drawn && !runs.below_drawn
-        };
-        if theme::set_sidebar_gone(gone) {
-            for pane in &self.tabs[self.active].panes {
-                pane.view.update(cx, |_, cx| cx.notify());
+        // Picker windows have their own `dialog_show_sidebar` toggle and never touch Explorer's
+        // global `SIDEBAR_GONE` state.
+        if !self.is_picker() {
+            let gone = horizontal && self.edit.is_none() && !theme::sidebar_collapsed() && {
+                let runs = super::sidebar::SectionRuns::of(true, cx);
+                !runs.sticky_home && !runs.above_drawn && !runs.below_drawn
+            };
+            if theme::set_sidebar_gone(gone) {
+                for pane in &self.tabs[self.active].panes {
+                    pane.view.update(cx, |_, cx| cx.notify());
+                }
             }
         }
         let rows_h = Self::top_rows_height(cx);
@@ -116,17 +122,35 @@ impl Render for Workspace {
                 self.sidebar.read(cx).places_divider.is_some(),
                 gpui::Styled::cursor_row_resize,
             )
-            .on_action(cx.listener(Self::new_tab))
+            .on_action(cx.listener(|this, a, window, cx| {
+                if this.tabs_allowed(cx) {
+                    this.new_tab(a, window, cx);
+                }
+            }))
             .on_action(cx.listener(|this, _: &DuplicateTab, window, cx| {
-                this.duplicate_tab(this.active, window, cx);
+                if this.tabs_allowed(cx) {
+                    this.duplicate_tab(this.active, window, cx);
+                }
             }))
             .on_action(cx.listener(|this, _: &OpenTerminal, _, cx| {
                 let view = this.active_view().clone();
                 view.update(cx, |e, _| e.open_terminal(&[]));
             }))
-            .on_action(cx.listener(Self::new_window))
-            .on_action(cx.listener(Self::toggle_sidebar))
-            .on_action(cx.listener(Self::edit_layout))
+            .on_action(cx.listener(|this, a, window, cx| {
+                if !this.is_picker() {
+                    this.new_window(a, window, cx);
+                }
+            }))
+            .on_action(cx.listener(|this, a, window, cx| {
+                if !this.is_picker() {
+                    this.toggle_sidebar(a, window, cx);
+                }
+            }))
+            .on_action(cx.listener(|this, a, window, cx| {
+                if !this.is_picker() {
+                    this.edit_layout(a, window, cx);
+                }
+            }))
             .on_action(cx.listener(Self::focus_next_region))
             .on_action(cx.listener(Self::focus_prev_region))
             .on_action(cx.listener(Self::focus_next_stop))
@@ -134,27 +158,61 @@ impl Render for Workspace {
             .on_mouse_move(cx.listener(|this, e: &gpui::MouseMoveEvent, _, cx| {
                 this.peek_pointer_moved(e, cx);
             }))
-            .on_action(cx.listener(Self::open_palette))
-            .on_action(cx.listener(Self::open_command_palette))
-            .on_action(cx.listener(Self::open_settings))
+            .on_action(cx.listener(|this, a, window, cx| {
+                if !this.is_picker() {
+                    this.open_palette(a, window, cx);
+                }
+            }))
+            .on_action(cx.listener(|this, a, window, cx| {
+                if !this.is_picker() {
+                    this.open_command_palette(a, window, cx);
+                }
+            }))
+            .on_action(cx.listener(|this, a, window, cx| {
+                if !this.is_picker() {
+                    this.open_settings(a, window, cx);
+                }
+            }))
             .on_action(cx.listener(Self::close_active))
-            .on_action(cx.listener(Self::reopen_closed_tab))
-            .on_action(cx.listener(Self::next_tab))
-            .on_action(cx.listener(Self::prev_tab))
+            .on_action(cx.listener(|this, a, window, cx| {
+                if this.tabs_allowed(cx) {
+                    this.reopen_closed_tab(a, window, cx);
+                }
+            }))
+            .on_action(cx.listener(|this, a, window, cx| {
+                if this.tabs_allowed(cx) {
+                    this.next_tab(a, window, cx);
+                }
+            }))
+            .on_action(cx.listener(|this, a, window, cx| {
+                if this.tabs_allowed(cx) {
+                    this.prev_tab(a, window, cx);
+                }
+            }))
             .on_action(cx.listener(|this, _: &ToggleSyncBrowsing, _, cx| {
-                this.toggle_sync(this.active, cx);
+                if this.split_allowed(cx) {
+                    this.toggle_sync(this.active, cx);
+                }
             }))
             .on_action(cx.listener(|this, _: &CompareFolders, _, cx| {
-                this.toggle_compare(this.active, cx);
+                if this.split_allowed(cx) {
+                    this.toggle_compare(this.active, cx);
+                }
             }))
             .on_action(cx.listener(|this, _: &SelectDifferences, _, cx| {
-                this.select_differences(this.active, cx);
+                if this.split_allowed(cx) {
+                    this.select_differences(this.active, cx);
+                }
             }))
             .on_action(cx.listener(|this, _: &OpenWorkspaces, window, cx| {
-                this.open_workspaces(window, cx);
+                if !this.is_picker() {
+                    this.open_workspaces(window, cx);
+                }
             }))
             .on_action(cx.listener(|this, _: &OpenSetupGuide, window, cx| {
-                this.open_welcome(false, None, window, cx);
+                if !this.is_picker() {
+                    this.open_welcome(false, None, window, cx);
+                }
             }))
             .on_key_down(cx.listener(Self::on_key_down))
             .on_action(cx.listener(|this, a: &crate::explorer::FocusComputerSearch, window, cx| {
@@ -192,7 +250,9 @@ impl Render for Workspace {
                 });
             }))
             .on_action(cx.listener(|this, _: &GoHome, window, cx| {
-                this.open_home(false, window, cx);
+                if !this.is_picker() {
+                    this.open_home(false, window, cx);
+                }
             }))
             // Back and forward on a page, as the mouse buttons there: the pane steps through its
             // history, pages included.
@@ -287,6 +347,7 @@ impl Render for Workspace {
             .children(update_page::update_notice(cx))
             .children(self.render_updated_notice(cx))
             .children(self.render_recycle_ask())
+            .children(crate::file_picker::render_overwrite_dialog(self, window, cx))
             .children(self.dialogs.net())
             .children(self.dialogs.archive_password())
             .children(self.saved.panel())
@@ -362,6 +423,9 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        if self.is_picker() {
+            return self.render_picker_body(start_clock, window, cx);
+        }
         // Left column: title row (window drag area) and sidebar, or the column of icons it
         // collapses to. The sidebar draws itself, as a view of its own.
         let left = div()
@@ -448,6 +512,62 @@ impl Workspace {
             .into_any_element()
     }
 
+    /// Dedicated Dialog layout for Open / Save picker windows: full-width Dialog header on top,
+    /// optional clean navigation sidebar + file list in the middle, and full-width Dialog footer
+    /// at the bottom.
+    fn render_picker_body(
+        &self,
+        start_clock: crate::explorer::StartClock,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let show_sidebar = crate::settings::SettingsStore::global(cx)
+            .read(cx)
+            .settings
+            .dialog_show_sidebar;
+        let header = crate::file_picker::render_header(self, window, cx);
+        let footer = crate::file_picker::render_bar(self, window, cx);
+        self.hand_start_clock(start_clock, cx);
+        let panes = self.render_panes(window, cx);
+        let left = show_sidebar.then(|| {
+            div()
+                .id("sidebar-column")
+                .debug_selector(|| "sidebar-column".to_owned())
+                .w(theme::sidebar_full_width())
+                .flex_none()
+                .h_full()
+                .relative()
+                .flex()
+                .flex_col()
+                .child(self.sidebar.clone())
+        });
+        let middle = div()
+            .relative()
+            .flex()
+            .flex_1()
+            .min_h_0()
+            .children(left)
+            .child(
+                div()
+                    .flex()
+                    .flex_1()
+                    .min_w_0()
+                    .min_h_0()
+                    .when(!show_sidebar, |d| d.pl(theme::paper_gap()))
+                    .child(panes),
+            );
+        div()
+            .relative()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h_0()
+            .children(header)
+            .child(middle)
+            .children(footer)
+            .into_any_element()
+    }
+
     /// The window's status bar for screen readers (#795): the active pane's status row, as one
     /// status bar along the window's bottom edge. NVDA's "read status bar" (NVDA+End) takes the
     /// element at the window's bottom-left corner and looks for a status bar among it and its
@@ -485,6 +605,13 @@ impl Workspace {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
+        if self.is_picker() {
+            let show = crate::settings::SettingsStore::global(cx)
+                .read(cx)
+                .settings
+                .dialog_show_tabs;
+            return show.then(|| self.render_tab_strip(false, window, cx));
+        }
         Self::strip_own_row(cx).then(|| self.render_tab_strip(false, window, cx))
     }
 
@@ -677,14 +804,16 @@ impl Workspace {
                 .h_full()
                 .into_any_element(),
         ];
-        // The saved workspace this window shows, muted before its button (#269).
-        end.extend(self.workspace_label(cx).map(|label| {
-            label
-                .max_w(crate::theme::scaled_px(160.))
-                .into_any_element()
-        }));
-        end.push(Self::workspaces_button(cx.entity().downgrade()).into_any_element());
-        end.push(sidebar::tab_layout_button(true).into_any_element());
+        if !self.is_picker() {
+            // The saved workspace this window shows, muted before its button (#269).
+            end.extend(self.workspace_label(cx).map(|label| {
+                label
+                    .max_w(crate::theme::scaled_px(160.))
+                    .into_any_element()
+            }));
+            end.push(Self::workspaces_button(cx.entity().downgrade()).into_any_element());
+            end.push(sidebar::tab_layout_button(true).into_any_element());
+        }
         // After the tabs, so it reads their layout of this frame.
         end.push(self.strip_watch(edges));
         end

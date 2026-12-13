@@ -167,7 +167,7 @@ impl Explorer {
             return;
         };
         let name: Arc<str> = name.to_string_lossy().into();
-        self.open_file(path.clone(), cx);
+        self.activate_file(path.clone(), cx);
         if self
             .display_path()
             .is_some_and(|here| same_folder(here, &parent))

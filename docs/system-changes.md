@@ -65,6 +65,25 @@ setting on. KDE Plasma's Meta+E is a shortcut of Dolphin itself and keeps openin
 open Arke: System Settings › Keyboard › Shortcuts, find Dolphin and remove Meta+E from it, then
 Add New › Application, choose Arke, and give it Meta+E.
 
+## Open and Save dialogs (Windows)
+
+The optional "Use Arke for Open and Save dialogs" setting registers Arke's COM proxy DLL
+(`arke_dialog.dll`) for your Windows account only, with no administrator privileges:
+
+- Under `HKEY_CURRENT_USER\Software\Classes\CLSID`: `{DC1C5A9C-E88A-4dde-A5A1-60F82A20AEF7}`
+  (`FileOpenDialog`) and `{C0B4E2F3-BA21-4773-8DBA-335EC946EB8B}` (`FileSaveDialog`), both
+  pointing to a staged copy in `%LOCALAPPDATA%\Arke\dialog\arke_dialog.dll` alongside an
+  `arke-exe.txt` sidecar naming the current `arke.exe`. Release builds embed `arke_dialog.dll`
+  inside `arke.exe` (compressed) and refresh the staged DLL atomically at startup after an update.
+- Excluded apps are mirrored to `%LOCALAPPDATA%\Arke\dialog-windows-apps.txt`, and proxy
+  diagnostics go to `%LOCALAPPDATA%\Arke\dialog.log`.
+- Processes running as administrator, 32-bit processes (`WOW6432Node` is untouched), and portable
+  copies of Arke do not use this registration.
+
+**Undoing it.** Turning the setting off, running `arke --restore-dialogs`, or running
+`arke --uninstall` removes Arke's two `CLSID` keys while leaving any third-party registration
+untouched.
+
 ## Network access
 
 Arke goes online only to check GitHub for a new version (about once an hour, can be turned off in

@@ -4,6 +4,7 @@ members = [
     "crates/core",
     "crates/formats",
     "crates/app",
+    "crates/dialog",
     "crates/indexd",
     "crates/notes",
     "crates/platform",
@@ -15,7 +16,7 @@ members = [
     "tools/genicon",
     "tools/xtask",
 ]
-default-members = ["crates/app", "crates/indexd"]
+default-members = ["crates/app", "crates/dialog", "crates/indexd"]
 # Patched copies of upstream crates (see third_party/README.md), not workspace members.
 exclude = ["third_party"]
 
@@ -46,6 +47,7 @@ ureq = { version = "3.5", default-features = false, features = ["rustls", "platf
 # (`linux/thumbnailer.rs`); already in the lock file
 md5 = "0.8"
 arke-core = { path = "crates/core" }
+arke-dialog = { path = "crates/dialog" }
 arke-formats = { path = "crates/formats" }
 arke-indexd = { path = "crates/indexd" }
 arke-notes = { path = "crates/notes" }
@@ -118,6 +120,8 @@ parking_lot = "0.12"
 # Typed errors for library and platform code (domain layers); tools use anyhow
 thiserror = "2"
 anyhow = "1"
+# Windows build-time VERSIONINFO resource embedding for arke_dialog.dll
+embed-resource = "3"
 # Tests' temp folders: removed on drop, so also when a test panics
 tempfile = "3"
 # UI translations, embedded at compile time

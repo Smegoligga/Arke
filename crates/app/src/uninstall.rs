@@ -98,9 +98,15 @@ pub(crate) struct Machine {
 
 /// Shared things that start this copy's exe (and not another copy's).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each bool tracks one independent Windows integration owned by this copy"
+)]
 pub(crate) struct Ours {
     /// The folder handler (folder verbs or Win+E).
     pub(crate) folder_handler: bool,
+    /// The per-user Open / Save COM dialog proxy (`arke_dialog.dll`).
+    pub(crate) dialog_proxy: bool,
     /// The Start menu shortcut, or there is none.
     pub(crate) start_menu: bool,
     /// The "Start with Windows" shortcut, or there is none.
@@ -135,6 +141,7 @@ impl Machine {
             others: other_copies(&exe),
             ours: Ours {
                 folder_handler: crate::platform::windows::folder_handler::handled_by_this_exe(),
+                dialog_proxy: crate::platform::dialog::handled_by_this_exe(&exe),
                 start_menu: start_menu_ours,
                 startup: startup_ours,
             },
@@ -257,10 +264,12 @@ pub(crate) enum Shortcut {
 pub(crate) enum Step {
     QuitArke,
     RemoveService,
-    /// Hand folders back to File Explorer; with kept settings, also turn the setting off in this
-    /// file.
+    /// Hand folders and/or Open/Save dialogs back to Windows; with kept settings, also turn the
+    /// corresponding setting(s) off in this file.
     RestoreFolderHandler {
         settings: Option<PathBuf>,
+        folders: bool,
+        dialogs: bool,
     },
     DeleteShortcut(Shortcut, PathBuf),
     ForgetPasswords,
@@ -297,6 +306,8 @@ pub(crate) fn plan(m: &Machine, keep_settings: bool) -> Vec<Step> {
             .as_ref()
             .filter(|_| keep_settings)
             .map(|a| arke(a).join("settings.json")),
+        folders: true,
+        dialogs: true,
     });
     if let Some(appdata) = &m.appdata {
         // The installer's own Start menu shortcut goes with its uninstaller.
@@ -336,14 +347,15 @@ pub(crate) fn plan(m: &Machine, keep_settings: bool) -> Vec<Step> {
 /// [`plan`] while `other` (another copy of Arke) stays: only this copy and what points at it go.
 fn plan_with_other_copy(m: &Machine, other: &Path) -> Vec<Step> {
     let mut steps = vec![Step::QuitArke, Step::KeepShared(other.to_path_buf())];
-    if m.ours.folder_handler {
-        // Folders go back to File Explorer, so the shared setting reads off; the other copy can
-        // turn it on again for itself.
+    if m.ours.folder_handler || m.ours.dialog_proxy {
+        // Only hand back the integrations pointing at this copy, so the other copy's stay intact.
         steps.push(Step::RestoreFolderHandler {
             settings: m
                 .appdata
                 .as_ref()
                 .map(|a| a.join("Arke").join("settings.json")),
+            folders: m.ours.folder_handler,
+            dialogs: m.ours.dialog_proxy,
         });
     }
     if let Some(appdata) = &m.appdata {
@@ -412,12 +424,16 @@ fn check_exe(exe: &Path) -> Result<(), Refused> {
     Ok(())
 }
 
-/// The `cmd` command line that deletes `exe` (and `exe.old`, left by an update) once nothing runs
-/// it: a running exe can't be deleted, so it retries every second for a minute.
+/// The `cmd` command line that deletes `exe` (plus `exe.old` left by an update and any sibling
+/// `arke_dialog.dll`) once nothing runs it: a running binary can't be deleted, so it retries every
+/// second for a minute.
 fn delete_exe_command(exe: &Path) -> String {
+    let dll = exe.with_file_name("arke_dialog.dll");
     let exe = exe.display();
+    let dll = dll.display();
     format!(
         "/d /q /c for /l %i in (1,1,60) do @(del /f /q \"{exe}.old\" 2>nul & \
+         if exist \"{dll}\" del /f /q \"{dll}\" 2>nul & \
          if exist \"{exe}\" (del /f /q \"{exe}\" 2>nul & \
          if exist \"{exe}\" ping -n 2 127.0.0.1 >nul))"
     )
@@ -582,14 +598,23 @@ fn run_step(step: &Step, exe: &Path) -> Outcome {
                 Err(err) => Outcome::Failed(err.to_string()),
             }
         }
-        Step::RestoreFolderHandler { settings } => {
-            if let Err(err) = crate::platform::windows::folder_handler::restore_folder_handler() {
+        Step::RestoreFolderHandler {
+            settings,
+            folders,
+            dialogs,
+        } => {
+            if *folders
+                && let Err(err) = crate::platform::windows::folder_handler::restore_folder_handler()
+            {
                 return Outcome::Failed(err.to_string());
             }
-            if settings
-                .as_deref()
-                .is_some_and(|path| !crate::settings::turn_off_takeover(path))
-            {
+            if *dialogs && let Err(err) = crate::platform::dialog::restore_default() {
+                return Outcome::Failed(err.to_string());
+            }
+            if settings.as_deref().is_some_and(|path| {
+                (*folders && !crate::settings::turn_off_takeover(path))
+                    || (*dialogs && !crate::settings::turn_off_dialogs(path))
+            }) {
                 return Outcome::Failed(t!("uninstall.settings_unreadable").into_owned());
             }
             Outcome::Done(None)
@@ -831,6 +856,7 @@ mod tests {
             others: Vec::new(),
             ours: Ours {
                 folder_handler: true,
+                dialog_proxy: true,
                 start_menu: true,
                 startup: true,
             },
@@ -864,7 +890,11 @@ mod tests {
             vec![
                 Step::QuitArke,
                 Step::RemoveService,
-                Step::RestoreFolderHandler { settings: None },
+                Step::RestoreFolderHandler {
+                    settings: None,
+                    folders: true,
+                    dialogs: true,
+                },
                 Step::DeleteShortcut(
                     Shortcut::StartMenu,
                     PathBuf::from(
@@ -906,6 +936,8 @@ mod tests {
                         settings: Some(PathBuf::from(
                             r"C:\Users\me\AppData\Roaming\Arke\settings.json"
                         )),
+                        folders: true,
+                        dialogs: true,
                     },
                     Step::DeleteShortcut(
                         Shortcut::StartMenu,
@@ -923,14 +955,32 @@ mod tests {
                 ]
             );
         }
-        // The folder handler and shortcuts that start the other copy are left alone too; an
-        // installed copy leaves its files to the installer.
+        // A copy that owns only the dialog proxy still restores dialogs without touching the
+        // other copy's folder handler.
         m.ours = Ours {
             folder_handler: false,
+            dialog_proxy: true,
             start_menu: false,
             startup: false,
         };
         m.setup = true;
+        assert_eq!(
+            plan(&m, false),
+            vec![
+                Step::QuitArke,
+                Step::KeepShared(other.clone()),
+                Step::RestoreFolderHandler {
+                    settings: Some(PathBuf::from(
+                        r"C:\Users\me\AppData\Roaming\Arke\settings.json"
+                    )),
+                    folders: false,
+                    dialogs: true,
+                },
+                Step::LeaveToSetup,
+            ]
+        );
+        // When neither integration points at this copy, both stay untouched for the other copy.
+        m.ours.dialog_proxy = false;
         assert_eq!(
             plan(&m, false),
             vec![Step::QuitArke, Step::KeepShared(other), Step::LeaveToSetup]
@@ -1008,7 +1058,9 @@ mod tests {
         assert!(steps.contains(&Step::RestoreFolderHandler {
             settings: Some(PathBuf::from(
                 r"C:\Users\me\AppData\Roaming\Arke\settings.json"
-            ))
+            )),
+            folders: true,
+            dialogs: true,
         }));
         assert!(steps.contains(&Step::KeepSettings(PathBuf::from(
             r"C:\Users\me\AppData\Roaming\Arke"
@@ -1102,6 +1154,7 @@ mod tests {
         let command = delete_exe_command(exe);
         assert!(command.contains(r#"del /f /q "C:\Program Files (x86)\My Tools & Co\arke.exe""#));
         assert!(command.contains(r#""C:\Program Files (x86)\My Tools & Co\arke.exe.old""#));
+        assert!(command.contains(r#""C:\Program Files (x86)\My Tools & Co\arke_dialog.dll""#));
         assert!(command.contains("for /l %i in (1,1,60)"));
         assert!(check_exe(Path::new(r"C:\x\100%\arke.exe")).is_err());
         assert!(check_exe(Path::new(r"C:\x\arke.dll")).is_err());

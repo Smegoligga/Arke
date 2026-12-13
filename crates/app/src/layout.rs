@@ -834,6 +834,48 @@ impl Bar {
         }
     }
 
+    /// The pane bar arrangement for Arke's Open / Save file dialog: Back, Forward and Refresh live
+    /// directly beside the path bar, and when `dialog_full_toolbar` is off only New Folder, Sort,
+    /// View and Preview are shown (hiding Cut / Copy / Paste / Rename / Delete / Split).
+    pub(crate) fn for_dialog(s: &Settings) -> Self {
+        let nav = vec![Item::Back, Item::Forward, Item::Refresh];
+        if s.dialog_full_toolbar {
+            let mut hidden: Vec<Item> = Item::ALL
+                .into_iter()
+                .filter(|item| !matches!(item.region(), Region::Sidebar) && is_hidden(*item, s))
+                .collect();
+            if !hidden.contains(&Item::EditLayout) {
+                hidden.push(Item::EditLayout);
+            }
+            return Self {
+                actions: order(Region::PaneActions, s),
+                tools: order(Region::PaneTools, s),
+                hidden,
+                nav,
+                top: Vec::new(),
+            };
+        }
+        Self {
+            actions: vec![Item::NewFolder],
+            tools: vec![Item::Sort, Item::View, Item::Preview],
+            hidden: vec![
+                Item::EditLayout,
+                Item::Paste,
+                Item::Peer,
+                Item::Open,
+                Item::Cut,
+                Item::Copy,
+                Item::Rename,
+                Item::Delete,
+                Item::Sync,
+                Item::Compare,
+                Item::Split,
+            ],
+            nav,
+            top: Vec::new(),
+        }
+    }
+
     /// Whether `item` is drawn (when it has a reason to be).
     pub(crate) fn shows(&self, item: Item) -> bool {
         !self.hidden.contains(&item)

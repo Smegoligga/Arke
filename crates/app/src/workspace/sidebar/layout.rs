@@ -264,6 +264,9 @@ impl Sidebar {
             let rule = !items.is_empty() || below_tabs;
             match section {
                 Item::Home => {
+                    if self.props.picker_mode {
+                        continue;
+                    }
                     if let Some(row) = self.render_home_button(true, cx) {
                         if rule {
                             items.push(section_rule("open-home"));
@@ -284,14 +287,14 @@ impl Sidebar {
                     let (pins, start) = self.render_pins(current, rule || home_above, offset, cx);
                     items.extend(pins);
                     // The Shelf's rows, under the favorites unless they are folded (#648) or it
-                    // is hidden (#323).
+                    // is hidden (#323). Omitted in Open / Save dialogs.
                     if let Some(start) = start {
-                        if !shelf_hidden {
+                        if !self.props.picker_mode && !shelf_hidden {
                             let shelf_rows = self.render_shelf(cx);
                             items.extend(shelf_rows.into_iter().enumerate().map(|(ix, row)| {
                                 self.favorite_drag.rows.item(PlaceRow::Shelf(ix), row)
                             }));
-                        } else if editing && !favorites_hidden {
+                        } else if !self.props.picker_mode && editing && !favorites_hidden {
                             items.push(hidden_section_row(Item::Shelf));
                         }
                         self.drop_in(SidebarSection::Favorites, &mut items, offset + start);
@@ -479,7 +482,7 @@ impl Sidebar {
         // tabs doesn't squeeze the places; only then do the places shrink too. The tabs never
         // fall below the fold, where nothing showed they were there. With room to spare, nothing
         // changes: the places take their height and the tabs follow right under them.
-        let horizontal = Workspace::horizontal_tabs(cx);
+        let horizontal = self.props.picker_mode || Workspace::horizontal_tabs(cx);
         let runs = SectionRuns::of(horizontal, cx);
         // The favorites, their list and the Shelf.
         self.favorite_drag
@@ -498,7 +501,7 @@ impl Sidebar {
         self.here_row.set(None);
         let items = self.place_rows(
             &runs.above,
-            (false, runs.sticky_home),
+            (false, !self.props.picker_mode && runs.sticky_home),
             current.as_deref(),
             &places,
             cx,

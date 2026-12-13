@@ -184,6 +184,8 @@ pub(crate) struct SettingsPanel {
     import_input: Entity<TextInput>,
     /// Path input for adding an "Open with" app.
     app_input: Entity<TextInput>,
+    /// Exe name input for adding an app that keeps Windows' own Open/Save dialog.
+    pub(super) dialog_app_input: Entity<TextInput>,
     /// The keyboard on the rows of the pinned commands and the "Open with" programs (#836).
     menu_rows: super::menuprefs::RowKeys,
     /// About › Updates: the download route (`update_route.rs`).
@@ -658,6 +660,10 @@ impl SettingsPanel {
         let app_input =
             cx.new(|cx| TextInput::new(t!("openwith.placeholder").to_string(), cx).key_stop());
         subscriptions.push(cx.subscribe_in(&app_input, window, Self::on_app_input));
+        let dialog_app_input = cx.new(|cx| {
+            TextInput::new(t!("settings.dialogs_excluded_hint").to_string(), cx).key_stop()
+        });
+        subscriptions.push(cx.subscribe_in(&dialog_app_input, window, Self::on_dialog_app_input));
         let route_input = cx.new(|cx| {
             let mut input =
                 TextInput::new(t!("update.route_placeholder").to_string(), cx).key_stop();
@@ -770,6 +776,7 @@ impl SettingsPanel {
             exclude_box: exclude_box::ExcludeBox::new(window, cx),
             import_input,
             app_input,
+            dialog_app_input,
             menu_rows: super::menuprefs::RowKeys::default(),
             route_input,
             copy_input,

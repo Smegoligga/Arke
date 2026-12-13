@@ -178,11 +178,15 @@ fn settings_summary(s: &Settings) -> String {
 /// Win+E now (read only). `with_registry` is false on the UI thread (the issue URL).
 fn shell_integration(s: &Settings, with_registry: bool) -> String {
     let mut out = format!(
-        "- open folders in Arke {}, Win+E too {}, single window {}\n",
-        s.open_folders_in_arke, s.win_e_opens_arke, s.single_window
+        "- open folders in Arke {}, Win+E too {}, file dialogs {}, single window {}\n",
+        s.open_folders_in_arke, s.win_e_opens_arke, s.replace_file_dialogs, s.single_window
     );
     if with_registry {
         for line in crate::platform::takeover::describe_registration() {
+            out.push_str(&line);
+            out.push('\n');
+        }
+        for line in crate::platform::dialog::describe_registration() {
             out.push_str(&line);
             out.push('\n');
         }
@@ -207,19 +211,33 @@ fn log_tail(previous: &str, current: &str, max_bytes: usize) -> String {
     kept.join("\n")
 }
 
-/// The latest log lines, from the previous log file too. Runs on a background thread.
+/// Most bytes of recent `dialog.log` included in the scrubbed problem report.
+const DIALOG_LOG_BYTES: usize = 16 * 1024;
+
+/// The latest log lines, from the previous log file and `dialog.log` too. Runs on a background
+/// thread; everything is scrubbed afterwards by [`prepare`].
 fn recent_log() -> String {
-    let Some(path) = crate::crashlog::log_path() else {
-        return t!("report.no_log").into_owned();
+    let mut out = if let Some(path) = crate::crashlog::log_path()
+        && let Ok(current) = std::fs::read_to_string(path)
+    {
+        // Missing (the log hasn't rotated yet) or unreadable: the current log alone.
+        let previous = crate::crashlog::previous_log_path()
+            .and_then(|p| std::fs::read_to_string(p).ok())
+            .unwrap_or_default();
+        log_tail(&previous, &current, LOG_BYTES)
+    } else {
+        t!("report.no_log").into_owned()
     };
-    let Ok(current) = std::fs::read_to_string(path) else {
-        return t!("report.no_log").into_owned();
-    };
-    // Missing (the log hasn't rotated yet) or unreadable: the current log alone.
-    let previous = crate::crashlog::previous_log_path()
-        .and_then(|p| std::fs::read_to_string(p).ok())
-        .unwrap_or_default();
-    log_tail(&previous, &current, LOG_BYTES)
+    if let Some(dialog_path) = crate::platform::dialog::dialog_log_path()
+        && let Ok(dialog_log) = std::fs::read_to_string(dialog_path)
+    {
+        let tail = log_tail("", &dialog_log, DIALOG_LOG_BYTES);
+        if !tail.trim().is_empty() {
+            out.push_str("\n--- dialog.log ---\n");
+            out.push_str(&tail);
+        }
+    }
+    out
 }
 
 /// Full report text. Runs on a background thread, except for the issue URL, which leaves out what

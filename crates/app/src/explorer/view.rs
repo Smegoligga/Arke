@@ -222,9 +222,19 @@ impl Explorer {
         self.sync_failed_keys(window, cx);
         self.measured.screen = (window.viewport_size(), window.scale_factor());
         let window_w = window.viewport_size().width;
+        let sidebar_w = if self.picker_mode.is_active() {
+            let show = crate::settings::SettingsStore::try_global(cx)
+                .is_none_or(|s| s.read(cx).settings.dialog_show_sidebar);
+            if show {
+                theme::sidebar_full_width()
+            } else {
+                px(0.)
+            }
+        } else {
+            theme::sidebar_width()
+        };
         // A split tab's shared preview takes its room first; the panes share the rest.
-        self.measured.paper_width =
-            (window_w - theme::sidebar_width() - self.pane.reserve) * self.pane.share;
+        self.measured.paper_width = (window_w - sidebar_w - self.pane.reserve) * self.pane.share;
         self.measured.bar_width = self.measured.paper_width
             + if self.pane.trailing {
                 self.pane.reserve

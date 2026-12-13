@@ -340,6 +340,7 @@ version = "0.12.3"
 dependencies = [
  "accesskit",
  "arke-core",
+ "arke-dialog",
  "arke-indexd",
  "arke-notes",
  "arke-platform",
@@ -409,6 +410,19 @@ dependencies = [
  "thiserror 2.0.21",
  "windows 0.62.2",
  "zip",
+]
+
+[[package]]
+name = "arke-dialog"
+version = "0.12.3"
+dependencies = [
+ "embed-resource",
+ "parking_lot",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "windows 0.62.2",
+ "windows-core 0.62.2",
 ]
 
 [[package]]

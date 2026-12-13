@@ -401,6 +401,8 @@ pub(crate) enum AppEvent {
     Notice(Result<String, String>),
     /// Open this folder in Arke (e.g. a shortcut to a folder).
     OpenFolder(PathBuf),
+    /// Picker mode: file(s) chosen after resolving a shortcut off the UI thread.
+    PickFiles(Vec<PathBuf>),
     /// Where the folder shortcut just opened leads; `token` is the pane's `retry_token` when it was
     /// looked up.
     ShortcutTarget {
@@ -698,6 +700,54 @@ pub(crate) enum ExplorerEvent {
         back: bool,
         position: gpui::Point<Pixels>,
     },
+    /// Open / Save picker mode: the user activated file(s) (double click or Enter), or pressed
+    /// Enter with nothing selected (empty list).
+    PickFiles(Vec<PathBuf>),
+}
+
+/// Whether an [`Explorer`] pane is running inside Arke's Open / Save picker.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum PickerMode {
+    #[default]
+    Off,
+    Active,
+}
+
+impl PickerMode {
+    pub(crate) const fn is_active(self) -> bool {
+        matches!(self, Self::Active)
+    }
+}
+
+/// File-type filter applied to an [`Explorer`] pane shown inside Arke's Open / Save picker.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct PickerFilter {
+    /// Hide files and show folders only (`Mode::Folder`).
+    pub(crate) folders_only: bool,
+    /// Semicolon-separated wildcard spec (e.g. `"*.png;*.jpg"`); empty or `"*.*"` shows all files.
+    pub(crate) spec: String,
+}
+
+impl PickerFilter {
+    /// Whether this filter restricts which entries are displayed.
+    pub(crate) fn is_active(&self) -> bool {
+        if self.folders_only {
+            return true;
+        }
+        let spec = self.spec.trim();
+        !spec.is_empty() && spec != "*" && spec != "*.*"
+    }
+
+    /// Whether `entry` passes this filter (directories always stay visible so users can browse).
+    pub(crate) fn allows(&self, entry: &Entry) -> bool {
+        if entry.is_dir_like() {
+            return true;
+        }
+        if self.folders_only {
+            return false;
+        }
+        arke_dialog::proto::matches(&self.spec, &entry.name)
+    }
 }
 
 /// Where this `Explorer` sits in its tab. Set by `Workspace` before every render.
@@ -957,6 +1007,11 @@ pub(crate) struct Explorer {
     /// The query's result over this folder and the filter computing it (`filters.rs` keeps
     /// it).
     filter: filters::ListFilter,
+    /// Open / Save picker mode: activating files emits [`ExplorerEvent::PickFiles`] instead of
+    /// launching them through the shell.
+    pub(crate) picker_mode: PickerMode,
+    /// File-type filter active in Open / Save picker mode (composed with `query`).
+    pub(crate) picker_filter: PickerFilter,
     /// The search panel under the box: its filter menu, keyboard position and whether it is
     /// open (`scope.rs` keeps it).
     panel: scope::SearchPanel,
@@ -1339,6 +1394,8 @@ impl Explorer {
             query: String::new(),
             filter_terms: Vec::new(),
             filter: filters::ListFilter::default(),
+            picker_mode: PickerMode::Off,
+            picker_filter: PickerFilter::default(),
             panel: scope::SearchPanel::new(cx.focus_handle()),
             search_pick: search_select::SearchPick::default(),
             similar: similar::Similar::new(),
@@ -1477,12 +1534,22 @@ impl Explorer {
             }
         }
         self.display.density = settings.density;
-        if settings.preview_pane && !self.display.preview_pane {
+        let picker = self.picker_mode.is_active();
+        let want_preview = if picker {
+            settings.dialog_preview_pane
+        } else {
+            settings.preview_pane
+        };
+        if want_preview && !self.display.preview_pane {
             self.preview_cue.fire();
         }
-        self.display.preview_pane = settings.preview_pane;
-        self.display.search_in_path = top_bar::tabs_in_title_bar_of(&settings);
-        let bar = crate::layout::Bar::of(&settings);
+        self.display.preview_pane = want_preview;
+        self.display.search_in_path = picker || top_bar::tabs_in_title_bar_of(&settings);
+        let bar = if picker {
+            crate::layout::Bar::for_dialog(&settings)
+        } else {
+            crate::layout::Bar::of(&settings)
+        };
         if self.display.bar != bar {
             self.display.bar = bar;
             cx.notify();

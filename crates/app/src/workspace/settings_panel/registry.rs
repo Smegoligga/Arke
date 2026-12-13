@@ -1201,7 +1201,67 @@ pub(super) static ROWS: &[Row] = &[
     .when(|_| cfg!(windows))
     .holds(on_off!(win_e_opens_arke)),
     Row::new(
+        (P::Integration, G::WindowsShell, 25),
+        "file-dialogs",
+        "settings.dialogs",
+        startup::file_dialogs,
+    )
+    .words(&["open", "save", "dialog", "picker", "file dialog"])
+    .windows()
+    .when(|_| cfg!(windows))
+    .holds(on_off!(replace_file_dialogs)),
+    Row::new(
+        (P::Integration, G::WindowsShell, 26),
+        "dialog-show-sidebar",
+        "settings.dialogs_show_sidebar",
+        startup::dialog_show_sidebar,
+    )
+    .sub()
+    .words(&["dialog", "sidebar", "navigation"])
+    .when(|p| cfg!(windows) && p.s.replace_file_dialogs)
+    .holds(on_off!(dialog_show_sidebar)),
+    Row::new(
+        (P::Integration, G::WindowsShell, 27),
+        "dialog-show-tabs",
+        "settings.dialogs_show_tabs",
+        startup::dialog_show_tabs,
+    )
+    .sub()
+    .words(&["dialog", "tabs"])
+    .when(|p| cfg!(windows) && p.s.replace_file_dialogs)
+    .holds(on_off!(dialog_show_tabs)),
+    Row::new(
+        (P::Integration, G::WindowsShell, 28),
+        "dialog-full-toolbar",
+        "settings.dialogs_full_toolbar",
+        startup::dialog_full_toolbar,
+    )
+    .sub()
+    .words(&["dialog", "toolbar", "cut", "copy", "split"])
+    .when(|p| cfg!(windows) && p.s.replace_file_dialogs)
+    .holds(on_off!(dialog_full_toolbar)),
+    Row::new(
+        (P::Integration, G::WindowsShell, 29),
+        "dialog-preview-pane",
+        "settings.dialogs_preview_pane",
+        startup::dialog_preview_pane,
+    )
+    .sub()
+    .words(&["dialog", "preview"])
+    .when(|p| cfg!(windows) && p.s.replace_file_dialogs)
+    .holds(on_off!(dialog_preview_pane)),
+    Row::new(
         (P::Integration, G::WindowsShell, 30),
+        "dialog-excluded",
+        "settings.dialogs_excluded",
+        startup::dialog_excluded_apps,
+    )
+    .sub()
+    .windows()
+    .when(|p| cfg!(windows) && p.s.replace_file_dialogs)
+    .holds(Holds::UserData),
+    Row::new(
+        (P::Integration, G::WindowsShell, 40),
         "start-menu",
         startup::START_MENU_TITLE,
         startup::start_menu,
@@ -1579,6 +1639,7 @@ mod tests {
         let s = Settings {
             open_folders_in_arke: !defaults.open_folders_in_arke,
             win_e_opens_arke: !defaults.win_e_opens_arke,
+            replace_file_dialogs: !defaults.replace_file_dialogs,
             start_menu: !defaults.start_menu,
             autostart: !defaults.autostart,
             keep_running: !defaults.keep_running,
@@ -1589,7 +1650,7 @@ mod tests {
         assert_eq!(keys(changed(&s, None)), ["show-hidden"]);
         assert_eq!(
             keys(changed(&s, Some(PageId::Integration))),
-            ["takeover", "win-e", "start-menu"]
+            ["takeover", "win-e", "file-dialogs", "start-menu"]
         );
     }
 

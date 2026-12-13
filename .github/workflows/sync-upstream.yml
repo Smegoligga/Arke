@@ -1,0 +1,278 @@
+# Syncs this fork (`main`) with upstream `Koimsurai/Arke` automatically when the merge is clean
+# and fmt, cargo-shear, clippy (`-D warnings`), and the full workspace test suite all pass.
+#
+# Repository secrets used:
+# - `UPSTREAM_SYNC_TOKEN` (PAT with Contents + Workflows write): lets pushes include upstream
+#   `.github/workflows/*` changes and lets newly pushed `vX.Y.Z` tags trigger `release.yml`.
+# - `MINISIGN_SECRET_KEY`: checked only for presence before auto-tagging a new stable release;
+#   actual signing happens inside `release.yml`.
+name: sync upstream
+
+on:
+  schedule:
+    - cron: "0 */6 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Verify merge and tests without pushing to main or tagging
+        type: boolean
+        default: false
+      auto_release:
+        description: Push matching upstream stable vX.Y.Z tag when sync passes
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sync-upstream
+  cancel-in-progress: false
+
+jobs:
+  # Fast check on Linux: fetches upstream, tests whether a clean merge is possible, and checks
+  # whether upstream published a new stable tag that this fork hasn't tagged yet.
+  check:
+    name: check upstream
+    runs-on: ubuntu-latest
+    outputs:
+      needed: ${{ steps.probe.outputs.needed }}
+      conflict: ${{ steps.probe.outputs.conflict }}
+      upstream_sha: ${{ steps.probe.outputs.upstream_sha }}
+      ahead: ${{ steps.probe.outputs.ahead }}
+      release_tag: ${{ steps.probe.outputs.release_tag }}
+      conflict_files: ${{ steps.probe.outputs.conflict_files }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: probe upstream
+        id: probe
+        shell: bash
+        env:
+          HAS_SYNC_TOKEN: ${{ secrets.UPSTREAM_SYNC_TOKEN != '' }}
+          HAS_SIGNING_KEY: ${{ secrets.MINISIGN_SECRET_KEY != '' }}
+          AUTO_RELEASE: ${{ github.event_name == 'schedule' || inputs.auto_release == true }}
+        run: |
+          set -euo pipefail
+          git remote add upstream https://github.com/Koimsurai/Arke.git
+          git fetch --no-tags upstream main
+          # Keep upstream tags under a private ref namespace so we can compare against origin's tags.
+          git fetch upstream 'refs/tags/v*:refs/tags/upstream-sync/v*'
+
+          upstream_sha="$(git rev-parse upstream/main)"
+          ahead="$(git rev-list --count HEAD..upstream/main)"
+          echo "upstream_sha=$upstream_sha" >> "$GITHUB_OUTPUT"
+          echo "ahead=$ahead" >> "$GITHUB_OUTPUT"
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          if [ "$ahead" -gt 0 ]; then
+            if ! git merge --no-edit --no-ff "$upstream_sha"; then
+              conflicts="$(git diff --name-only --diff-filter=U | paste -sd ', ' -)"
+              git merge --abort || true
+              echo "needed=true" >> "$GITHUB_OUTPUT"
+              echo "conflict=true" >> "$GITHUB_OUTPUT"
+              echo "release_tag=" >> "$GITHUB_OUTPUT"
+              echo "conflict_files=$conflicts" >> "$GITHUB_OUTPUT"
+              echo "Merge conflict with upstream ($upstream_sha): $conflicts"
+              exit 0
+            fi
+          fi
+
+          # Check if the synced workspace version matches a stable upstream tag not yet on origin.
+          ver="$(awk -F'"' '/^\[workspace\.package\]/{in_pkg=1;next} /^\[/{in_pkg=0} in_pkg && /^version[[:space:]]*=/{print $2;exit}' Cargo.toml)"
+          release_tag=""
+          if [[ "$ver" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            candidate="v$ver"
+            if git rev-parse -q --verify "refs/tags/upstream-sync/$candidate" >/dev/null \
+              && ! git rev-parse -q --verify "refs/tags/$candidate" >/dev/null; then
+              if [ "$AUTO_RELEASE" = "true" ] && [ "$HAS_SYNC_TOKEN" = "true" ] && [ "$HAS_SIGNING_KEY" = "true" ]; then
+                release_tag="$candidate"
+              else
+                echo "::notice::Upstream stable tag $candidate found; set UPSTREAM_SYNC_TOKEN and MINISIGN_SECRET_KEY secrets to auto-publish releases."
+              fi
+            fi
+          fi
+
+          needed="false"
+          if [ "$ahead" -gt 0 ] || [ -n "$release_tag" ]; then
+            needed="true"
+          fi
+
+          echo "needed=$needed" >> "$GITHUB_OUTPUT"
+          echo "conflict=false" >> "$GITHUB_OUTPUT"
+          echo "release_tag=$release_tag" >> "$GITHUB_OUTPUT"
+          echo "conflict_files=" >> "$GITHUB_OUTPUT"
+          echo "needed=$needed ahead=$ahead upstream_sha=$upstream_sha release_tag=$release_tag"
+
+  # Full Windows gate before anything reaches main: formatting, unused deps, clippy, and nextest.
+  verify:
+    name: verify merged build
+    needs: check
+    if: needs.check.outputs.needed == 'true' && needs.check.outputs.conflict != 'true'
+    runs-on: windows-latest
+    env:
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER: rust-lld
+      RUSTC_WRAPPER: sccache
+      SCCACHE_GHA_ENABLED: "true"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: merge upstream commit
+        shell: bash
+        env:
+          AHEAD: ${{ needs.check.outputs.ahead }}
+          UPSTREAM_SHA: ${{ needs.check.outputs.upstream_sha }}
+        run: |
+          set -euo pipefail
+          if [ "$AHEAD" -gt 0 ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git fetch --no-tags https://github.com/Koimsurai/Arke.git main
+            git merge --no-edit --no-ff "$UPSTREAM_SHA"
+          fi
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: test-job
+          save-if: false # zizmor: ignore[cache-poisoning] restore only; main CI saves caches
+      - uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2.90.3
+        with:
+          tool: cargo-nextest,cargo-shear
+      - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
+      - name: fmt
+        run: cargo fmt --all --check
+      - name: unused dependencies
+        run: cargo shear
+      - name: clippy
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - name: test
+        run: cargo nextest run --locked --workspace --profile ci
+      - name: sccache stats
+        if: always()
+        run: sccache --show-stats
+
+  # Pushes the verified merge to `main`, optionally creates the matching stable tag to trigger
+  # `release.yml`, and closes any previously opened sync-failure issue.
+  push:
+    name: push main & tag
+    needs: [check, verify]
+    if: needs.check.outputs.needed == 'true' && needs.check.outputs.conflict != 'true' && needs.verify.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: push sync and optional release tag
+        shell: bash
+        env:
+          SYNC_TOKEN: ${{ secrets.UPSTREAM_SYNC_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          HAS_SIGNING_KEY: ${{ secrets.MINISIGN_SECRET_KEY != '' }}
+          UPSTREAM_SHA: ${{ needs.check.outputs.upstream_sha }}
+          AHEAD: ${{ needs.check.outputs.ahead }}
+          RELEASE_TAG: ${{ needs.check.outputs.release_tag }}
+          DRY_RUN: ${{ inputs.dry_run == true }}
+          AUTO_RELEASE: ${{ github.event_name == 'schedule' || inputs.auto_release == true }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if [ "$DRY_RUN" = "true" ]; then
+            echo "Dry run passed: ahead=$AHEAD upstream_sha=$UPSTREAM_SHA release_tag=$RELEASE_TAG"
+            exit 0
+          fi
+
+          if [ -n "$SYNC_TOKEN" ]; then
+            push_token="$SYNC_TOKEN"
+            using_pat="true"
+          else
+            push_token="$GH_TOKEN"
+            using_pat="false"
+          fi
+          auth_header="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$push_token" | base64 -w 0)"
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          if [ "$AHEAD" -gt 0 ]; then
+            git fetch --no-tags https://github.com/Koimsurai/Arke.git main
+            git merge --no-edit --no-ff "$UPSTREAM_SHA"
+            git -c "http.https://github.com/.extraheader=$auth_header" push origin HEAD:refs/heads/main
+          fi
+
+          if [ -n "$RELEASE_TAG" ] && [ "$AUTO_RELEASE" = "true" ]; then
+            if [ "$using_pat" != "true" ]; then
+              echo "::notice::Skipped auto-tagging $RELEASE_TAG: set repository secret UPSTREAM_SYNC_TOKEN (PAT with Contents + Workflows write) so pushed tags trigger release.yml."
+            elif [ "$HAS_SIGNING_KEY" != "true" ]; then
+              echo "::notice::Skipped auto-tagging $RELEASE_TAG: set repository secret MINISIGN_SECRET_KEY first so release.yml can sign updates."
+            elif ! git rev-parse -q --verify "refs/tags/$RELEASE_TAG" >/dev/null; then
+              git tag -a "$RELEASE_TAG" -m "Release $RELEASE_TAG (synced from upstream $UPSTREAM_SHA)"
+              git -c "http.https://github.com/.extraheader=$auth_header" push origin "refs/tags/$RELEASE_TAG"
+            fi
+          fi
+
+          # Close any previous sync-failure tracking issue now that sync is green.
+          open_issues="$(gh issue list --repo "$REPO" --label upstream-sync --state open --json number --jq '.[].number' || true)"
+          for num in $open_issues; do
+            gh issue close "$num" --repo "$REPO" --comment "Resolved: upstream sync succeeded at \`$UPSTREAM_SHA\`." || true
+          done
+
+  # Opens or updates one deduplicated tracking issue when merge conflicts or CI checks block sync.
+  report-failure:
+    name: report sync failure
+    needs: [check, verify, push]
+    if: always() && (needs.check.outputs.conflict == 'true' || needs.verify.result == 'failure' || needs.push.result == 'failure')
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - name: open or update issue
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          CONFLICT: ${{ needs.check.outputs.conflict }}
+          CONFLICT_FILES: ${{ needs.check.outputs.conflict_files }}
+          UPSTREAM_SHA: ${{ needs.check.outputs.upstream_sha }}
+          VERIFY_RESULT: ${{ needs.verify.result }}
+          PUSH_RESULT: ${{ needs.push.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          gh label create upstream-sync \
+            --repo "$REPO" \
+            --description "Automated sync from upstream Koimsurai/Arke" \
+            --color "D93F0B" 2>/dev/null || true
+
+          if [ "$CONFLICT" = "true" ]; then
+            reason="Merge conflict with upstream \`$UPSTREAM_SHA\` in: \`$CONFLICT_FILES\`."
+          elif [ "$VERIFY_RESULT" = "failure" ]; then
+            reason="Merge with upstream \`$UPSTREAM_SHA\` succeeded, but Windows checks (\`fmt\` / \`shear\` / \`clippy\` / \`nextest\`) failed."
+          else
+            reason="Checks passed for upstream \`$UPSTREAM_SHA\`, but pushing to \`main\` or tagging failed (if upstream modified \`.github/workflows/\`, make sure secret \`UPSTREAM_SYNC_TOKEN\` has \`workflows\` permission)."
+          fi
+
+          body="$(printf 'Automated sync from `Koimsurai/Arke` could not complete.\n\n- **Upstream commit:** `%s`\n- **Reason:** %s\n- **Workflow run:** %s\n\nResolve locally with:\n```bash\ngit fetch upstream && git merge upstream/main\n```\n' "$UPSTREAM_SHA" "$reason" "$RUN_URL")"
+
+          existing="$(gh issue list --repo "$REPO" --label upstream-sync --state open --limit 1 --json number --jq '.[0].number // empty')"
+          if [ -n "$existing" ]; then
+            last_text="$(gh issue view "$existing" --repo "$REPO" --json body,comments --jq '(.comments[-1].body // .body) // empty')"
+            if [[ "$last_text" != *"$UPSTREAM_SHA"* ]]; then
+              gh issue comment "$existing" --repo "$REPO" --body "$body"
+            fi
+          else
+            gh issue create \
+              --repo "$REPO" \
+              --title "Upstream sync needs attention" \
+              --label upstream-sync \
+              --body "$body"
+          fi

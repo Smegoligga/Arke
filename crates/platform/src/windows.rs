@@ -7,6 +7,8 @@ pub(crate) mod bin_evict;
 pub(crate) mod bin_usage;
 pub mod cloud;
 pub mod devnotify;
+pub mod dialog_reg;
+pub mod dialog_window;
 pub mod dll;
 pub mod dragimage;
 pub mod e_hook;

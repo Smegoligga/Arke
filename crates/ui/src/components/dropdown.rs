@@ -2,11 +2,11 @@
 //! the row the arrow keys are on.
 
 use gpui::{
-    AnimationExt as _, AnyElement, App, ClickEvent, Div, ElementId, Role, SharedString, Stateful,
-    StyleRefinement, Window, div, prelude::*, svg,
+    AnimationExt as _, AnyElement, AnyView, App, ClickEvent, Div, ElementId, Role, SharedString,
+    Stateful, StyleRefinement, Window, div, prelude::*, svg,
 };
 
-use super::ClickHandler;
+use super::{ClickHandler, TooltipBuilder};
 use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
 use crate::motion;
@@ -163,6 +163,7 @@ pub struct DropdownOption {
     position: Option<(usize, usize)>,
     selector: Option<String>,
     on_click: Option<ClickHandler>,
+    tooltip: Option<TooltipBuilder>,
     refine: StyleRefinement,
 }
 
@@ -180,6 +181,7 @@ impl DropdownOption {
             position: None,
             selector: None,
             on_click: None,
+            tooltip: None,
             refine: StyleRefinement::default(),
         }
     }
@@ -229,6 +231,12 @@ impl DropdownOption {
         self.on_click = Some(Box::new(handler));
         self
     }
+
+    /// The tooltip shown while the pointer rests on this option, built by the caller.
+    pub fn tooltip(mut self, build: impl Fn(&mut Window, &mut App) -> AnyView + 'static) -> Self {
+        self.tooltip = Some(Box::new(build));
+        self
+    }
 }
 
 impl Styled for DropdownOption {
@@ -249,6 +257,7 @@ impl RenderOnce for DropdownOption {
             position,
             selector,
             on_click,
+            tooltip,
             refine,
         } = self;
         let selector = selector.unwrap_or_else(|| id.to_string());
@@ -263,6 +272,8 @@ impl RenderOnce for DropdownOption {
             .when(focused, StatefulInteractiveElement::aria_active_descendant)
             // A fixed height, so a long list scrolls by whole rows.
             .flex_none()
+            .min_w_0()
+            .overflow_hidden()
             .h(theme::h_ctl_md())
             .mx(theme::menu_inset())
             .pl(theme::s_8())
@@ -295,6 +306,9 @@ impl RenderOnce for DropdownOption {
             })
             .when_some(on_click, |d, handler| {
                 d.on_click(move |event, window, cx| handler(event, window, cx))
+            })
+            .when_some(tooltip, |d, build| {
+                d.tooltip(move |window, cx| build(window, cx))
             });
         el.style().refine(&refine);
         el
@@ -367,6 +381,64 @@ mod tests {
             let h = cx.debug_bounds(id).unwrap().size.height;
             assert!(f32::from(h - theme::h_ctl_md()).abs() < 0.5, "{id}: {h:?}");
         }
+    }
+
+    #[gpui::test]
+    fn dropdown_fits_short_options_and_caps_long_options(cx: &mut TestAppContext) {
+        let measure = |cx: &mut TestAppContext, labels: &'static [&'static str], max_w: f32| {
+            let cx = open(cx, move || {
+                let mut dd = Dropdown::new("m", labels.len())
+                    .scrolls(labels.len() > 8)
+                    .max_h(theme::scaled_px(280.))
+                    .max_w(theme::scaled_px(max_w));
+                for (i, &lbl) in labels.iter().enumerate() {
+                    dd = dd.child(DropdownOption::new(("o", i), lbl).selector(format!("opt-{i}")));
+                }
+                gpui::div()
+                    .relative()
+                    .w(theme::scaled_px(240.))
+                    .child(
+                        gpui::div()
+                            .absolute()
+                            .bottom(theme::h_ctl() + theme::s_4())
+                            .right_0()
+                            .child(
+                                gpui::deferred(
+                                    gpui::anchored()
+                                        .anchor(gpui::Anchor::BottomRight)
+                                        .snap_to_window_with_margin(theme::s_8())
+                                        .child(dd.into_div()),
+                                )
+                                .with_priority(2),
+                            ),
+                    )
+                    .into_any_element()
+            });
+            let menu_w = cx.debug_bounds("m").unwrap().size.width;
+            let opt_w = cx.debug_bounds("opt-0").unwrap().size.width;
+            (menu_w, opt_w)
+        };
+        let (short_w, _) = measure(cx, &["All Files (*.*)", "PNG (*.png)"], 340.);
+        assert!(
+            short_w < theme::scaled_px(220.),
+            "short menu should hug options: {short_w:?}"
+        );
+        let (long_w, opt_w) = measure(
+            cx,
+            &[
+                "Custom Files (*.tif;*.jfif;*.pjp;*.apng;*.xbm;*.jxl;*.jpe;*.jpeg;*.heif;*.ico;*.tiff;*.webp;*.svgz;*.jpg;*.heic;*.gif;*.svg;*.png;*.bmp)",
+                "All Files (*.*)",
+            ],
+            340.,
+        );
+        assert!(
+            long_w <= theme::scaled_px(340.5),
+            "long menu should cap at max_w: {long_w:?}"
+        );
+        assert!(
+            opt_w <= long_w,
+            "long option should truncate inside menu: {opt_w:?} > {long_w:?}"
+        );
     }
 
     #[test]

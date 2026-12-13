@@ -32,6 +32,8 @@
 //!                                                 MINISIGN_SECRET_KEY (.minisig)
 //! cargo xtask sign-check                          check that MINISIGN_SECRET_KEY is the key whose
 //!                                                 public half Arke has, without releasing
+//! cargo xtask keygen <dir> [--force]              generate an unencrypted minisign update keypair
+//!                                                 into <dir> (arke-update.key / arke-update.pub)
 //! cargo xtask gpui-patches <export|apply|check> ...
 //!                                                 keep the GPUI changes in third_party as patch
 //!                                                 files against the crates.io packages
@@ -1141,6 +1143,67 @@ fn cmd_sign_check() -> Result<()> {
     Ok(())
 }
 
+/// Generates an unencrypted minisign keypair into `dir` (`arke-update.key` and `arke-update.pub`)
+/// and returns the base64 public key for `crates/app/src/update_sig.rs`.
+fn write_keygen(dir: &Path, force: bool) -> Result<String> {
+    let key_path = dir.join("arke-update.key");
+    let pub_path = dir.join("arke-update.pub");
+    ensure!(
+        force || (!key_path.exists() && !pub_path.exists()),
+        "{} or {} already exists (pass --force to overwrite)",
+        key_path.display(),
+        pub_path.display()
+    );
+    std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
+    let pair = minisign::KeyPair::generate_unencrypted_keypair()
+        .map_err(|e| anyhow!("generating minisign keypair: {e}"))?;
+    let secret_text = pair
+        .sk
+        .to_box(None)
+        .map_err(|e| anyhow!("encoding secret key: {e}"))?
+        .to_string();
+    let public_b64 = pair.pk.to_base64();
+    let public_text =
+        format!("untrusted comment: minisign public key (Arke update signing)\n{public_b64}\n");
+    // Sanity-check that the written secret text round-trips through `secret_key_from`.
+    let parsed = secret_key_from(&secret_text)?;
+    let probe = minisign::sign(None, &parsed, std::io::Cursor::new(b"probe"), None, None)
+        .map_err(|e| anyhow!("self-test sign failed: {e}"))?;
+    minisign::verify(
+        &pair.pk,
+        &probe,
+        std::io::Cursor::new(b"probe"),
+        true,
+        false,
+        false,
+    )
+    .map_err(|e| anyhow!("self-test verify failed: {e}"))?;
+    std::fs::write(&key_path, &secret_text)
+        .with_context(|| format!("writing {}", key_path.display()))?;
+    std::fs::write(&pub_path, &public_text)
+        .with_context(|| format!("writing {}", pub_path.display()))?;
+    Ok(public_b64)
+}
+
+/// `cargo xtask keygen <dir> [--force]`: creates a fork update signing keypair outside the repo.
+fn cmd_keygen(args: &[String]) -> Result<()> {
+    let force = args.iter().any(|a| a == "--force");
+    let dir = args
+        .iter()
+        .find(|a| !a.starts_with("--"))
+        .map(PathBuf::from)
+        .context("usage: cargo xtask keygen <dir> [--force]")?;
+    let public_b64 = write_keygen(&dir, force)?;
+    println!("Public key (put into {UPDATE_KEYS_FILE} KEYS):");
+    println!("  {public_b64}");
+    println!();
+    println!(
+        "Secret key written to: {} (keep private; paste its full contents into GitHub Secret MINISIGN_SECRET_KEY)",
+        dir.join("arke-update.key").display()
+    );
+    Ok(())
+}
+
 /// Where Arke's update public keys are (`KEYS`).
 const UPDATE_KEYS_FILE: &str = "crates/app/src/update_sig.rs";
 
@@ -1187,6 +1250,90 @@ fn build_setup(iscc: &Path, version: &str, arch: Arch, exe: &Path, dist: &Path) 
     Ok(setup)
 }
 
+/// Env var name read by `crates/app/build.rs` for embedding `arke_dialog.dll` for `arch`.
+fn embed_dialog_env_var(arch: Arch) -> String {
+    let target_arch = arch.target.split('-').next().unwrap_or(arch.name);
+    format!("ARKE_EMBED_DIALOG_DLL_{}", target_arch.to_ascii_uppercase())
+}
+
+/// Builds `arke_dialog.dll` for every target architecture in `arches` (Windows only) and returns
+/// the per-architecture `ARKE_EMBED_DIALOG_DLL_<ARCH>` environment bindings for `arke-app`.
+fn build_dialog_dll(
+    cargo: &str,
+    profile: &str,
+    arches: &[Arch],
+    target_dir: &Path,
+    env_vars: &[(&str, &str)],
+) -> Result<Vec<(String, PathBuf)>> {
+    let mut cmd = Command::new(cargo);
+    cmd.args(["build", "--profile", profile, "-p", "arke-dialog", "--lib"]);
+    for arch in arches {
+        cmd.args(["--target", arch.target]);
+    }
+    let status = cmd
+        .env("CARGO_TARGET_DIR", target_dir)
+        .envs(env_vars.iter().copied())
+        .current_dir(root())
+        .status()
+        .with_context(|| format!("running {cargo} build (arke-dialog)"))?;
+    ensure!(status.success(), "arke-dialog build failed");
+    let mut out = Vec::with_capacity(arches.len());
+    for arch in arches {
+        let dll = target_dir
+            .join(arch.target)
+            .join(profile)
+            .join("arke_dialog.dll");
+        ensure!(
+            dll.is_file(),
+            "expected built dialog proxy at {}",
+            dll.display()
+        );
+        out.push((embed_dialog_env_var(*arch), dll));
+    }
+    Ok(out)
+}
+
+/// Copies the built Windows executable into `dist/`, writes its `.sha256`, and builds the Inno
+/// Setup installer when `iscc` is available. Returns the packaged file paths.
+fn package_windows_arch(
+    version: &str,
+    arch: Arch,
+    profile: &str,
+    target_dir: &Path,
+    dist: &Path,
+) -> Result<Vec<PathBuf>> {
+    let mut packaged = Vec::new();
+    let file_name = exe_name(version, arch);
+    let exe = dist.join(&file_name);
+    let built = target_dir.join(arch.target).join(profile).join("arke.exe");
+    std::fs::copy(&built, &exe)
+        .with_context(|| format!("copying {} to {}", built.display(), exe.display()))?;
+    let (hash, len) = write_sha256(&exe)?;
+    println!(
+        "done: {} ({:.1} MB, SHA-256 {hash})",
+        exe.display(),
+        len as f64 / 1_048_576.0
+    );
+    packaged.push(exe.clone());
+    match iscc() {
+        Some(iscc) => {
+            let setup = build_setup(&iscc, version, arch, &exe, dist)?;
+            let (hash, len) = write_sha256(&setup)?;
+            println!(
+                "done: {} ({:.1} MB, SHA-256 {hash})",
+                setup.display(),
+                len as f64 / 1_048_576.0
+            );
+            packaged.push(setup);
+        }
+        None if std::env::var_os("ARKE_REQUIRE_SETUP").is_some() => {
+            bail!("Inno Setup not found (install it or set ISCC)")
+        }
+        None => println!("(Inno Setup not found: no installer)"),
+    }
+    Ok(packaged)
+}
+
 /// Packages release builds as dist/arke-<version>[-arm64].exe and, with Inno Setup, the
 /// installers, each with a .sha256, plus release notes. Returns (version, file paths). On Linux
 /// it builds for this machine's architecture and packages with [`package_linux`] instead.
@@ -1211,6 +1358,18 @@ fn cmd_build(args: &[String]) -> Result<(String, Vec<PathBuf>)> {
     let fast = args.iter().any(|a| a == "--fast");
     let profile = if fast { "release-fast" } else { "release" };
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
+    let build_env = [
+        ("ARKE_VERSION", version.as_str()),
+        ("ARKE_CHANNEL", channel),
+        ("ARKE_COMMIT", commit.as_str()),
+        ("ARKE_RELEASES_REPO", repo.as_str()),
+    ];
+    // Build `arke_dialog.dll` first on Windows so `crates/app/build.rs` embeds it inside `arke.exe`.
+    let dialog_env = if linux {
+        Vec::new()
+    } else {
+        build_dialog_dll(&cargo, profile, &arches, &target_dir, &build_env)?
+    };
     let mut command = Command::new(&cargo);
     command.args([
         "build",
@@ -1231,10 +1390,8 @@ fn cmd_build(args: &[String]) -> Result<(String, Vec<PathBuf>)> {
     }
     let status = command
         .env("CARGO_TARGET_DIR", &target_dir)
-        .env("ARKE_VERSION", &version)
-        .env("ARKE_CHANNEL", channel)
-        .env("ARKE_COMMIT", &commit)
-        .env("ARKE_RELEASES_REPO", &repo)
+        .envs(build_env)
+        .envs(dialog_env.iter().map(|(k, v)| (k.as_str(), v.as_os_str())))
         .current_dir(root())
         .status()
         .with_context(|| format!("running {cargo} build"))?;
@@ -1246,35 +1403,14 @@ fn cmd_build(args: &[String]) -> Result<(String, Vec<PathBuf>)> {
         if linux {
             let program = target_dir.join(arch.target).join(profile).join("arke");
             packaged.extend(package_linux(&version, arch, &program, &dist)?);
-            continue;
-        }
-        let file_name = exe_name(&version, arch);
-        let exe = dist.join(&file_name);
-        let built = target_dir.join(arch.target).join(profile).join("arke.exe");
-        std::fs::copy(&built, &exe)
-            .with_context(|| format!("copying {} to {}", built.display(), exe.display()))?;
-        let (hash, len) = write_sha256(&exe)?;
-        println!(
-            "done: {} ({:.1} MB, SHA-256 {hash})",
-            exe.display(),
-            len as f64 / 1_048_576.0
-        );
-        packaged.push(exe.clone());
-        match iscc() {
-            Some(iscc) => {
-                let setup = build_setup(&iscc, &version, arch, &exe, &dist)?;
-                let (hash, len) = write_sha256(&setup)?;
-                println!(
-                    "done: {} ({:.1} MB, SHA-256 {hash})",
-                    setup.display(),
-                    len as f64 / 1_048_576.0
-                );
-                packaged.push(setup);
-            }
-            None if std::env::var_os("ARKE_REQUIRE_SETUP").is_some() => {
-                bail!("Inno Setup not found (install it or set ISCC)")
-            }
-            None => println!("(Inno Setup not found: no installer)"),
+        } else {
+            packaged.extend(package_windows_arch(
+                &version,
+                arch,
+                profile,
+                &target_dir,
+                &dist,
+            )?);
         }
     }
     let notes_path = dist.join(format!("arke-{version}.md"));
@@ -1497,9 +1633,10 @@ fn main() -> ExitCode {
         Some("build") => cmd_build(rest).map(|_| ()),
         Some("publish") => cmd_publish(rest),
         Some("sign-check") => cmd_sign_check(),
+        Some("keygen") => cmd_keygen(rest),
         Some("gpui-patches") => gpui_patches::run(&root(), rest),
         _ => Err(anyhow!(
-            "usage: cargo xtask <change|status|version|release-version|i18n|licenses|build|publish|sign-check|gpui-patches> ..."
+            "usage: cargo xtask <change|status|version|release-version|i18n|licenses|build|publish|sign-check|keygen|gpui-patches> ..."
         )),
     };
     match result {
@@ -2007,6 +2144,29 @@ mod tests {
         assert_eq!(
             trusted_comment("arke-0.9.0.exe", "0.9.0"),
             "file:arke-0.9.0.exe version:0.9.0"
+        );
+    }
+
+    #[test]
+    fn keygen_writes_valid_keypair_and_maps_dialog_env_vars() {
+        let dir = tempfile::tempdir().unwrap();
+        let pub_b64 = write_keygen(dir.path(), false).unwrap();
+        assert!(write_keygen(dir.path(), false).is_err());
+        let sk_text = std::fs::read_to_string(dir.path().join("arke-update.key")).unwrap();
+        let pk_text = std::fs::read_to_string(dir.path().join("arke-update.pub")).unwrap();
+        assert!(pk_text.contains(&pub_b64));
+        let sk = secret_key_from(&sk_text).unwrap();
+        let pk = minisign::PublicKey::from_base64(&pub_b64).unwrap();
+        let sig = minisign::sign(None, &sk, std::io::Cursor::new(b"arke"), None, None).unwrap();
+        minisign::verify(&pk, &sig, std::io::Cursor::new(b"arke"), true, false, false).unwrap();
+
+        assert_eq!(
+            embed_dialog_env_var(ARCHES[0]),
+            "ARKE_EMBED_DIALOG_DLL_X86_64"
+        );
+        assert_eq!(
+            embed_dialog_env_var(ARCHES[1]),
+            "ARKE_EMBED_DIALOG_DLL_AARCH64"
         );
     }
 }

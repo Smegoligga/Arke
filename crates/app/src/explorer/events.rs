@@ -65,6 +65,7 @@ impl Explorer {
                 cx.notify();
             }
             AppEvent::OpenFolder(path) => self.navigate(path, NavKind::New, cx),
+            AppEvent::PickFiles(paths) => cx.emit(ExplorerEvent::PickFiles(paths)),
             AppEvent::ShortcutTarget { target, token } => {
                 // Not when another folder was opened while a slow server answered.
                 if self.retry_token == token {
@@ -513,7 +514,7 @@ impl Explorer {
         let kind = if kind == NavKind::Refresh {
             NavKind::New
         } else {
-            self.open_file(path.clone(), cx);
+            self.activate_file(path.clone(), cx);
             kind
         };
         match (arke_core::path::parent(&path), path.file_name()) {

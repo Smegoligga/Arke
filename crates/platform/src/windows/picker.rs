@@ -155,6 +155,7 @@ pub fn pick(
     .map_err(PlatformError::Encode)?;
     let mut child = Command::new(std::env::current_exe()?)
         .arg(PICK_ARG)
+        .env("ARKE_WINDOWS_DIALOG", "1")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())

@@ -98,6 +98,7 @@ pub(crate) fn last_window(cx: &App) -> Option<gpui::WindowHandle<Workspace>> {
         .windows()
         .into_iter()
         .filter_map(|w| w.downcast::<Workspace>())
+        .filter(|w| w.read_with(cx, |ws, _| !ws.is_picker()).unwrap_or(false))
         .collect();
     let last = cx
         .try_global::<workspace::LastActiveWindow>()

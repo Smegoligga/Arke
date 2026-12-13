@@ -177,10 +177,16 @@ impl Workspace {
         };
         match event {
             ExplorerEvent::OpenInNewTab { path, activate } => {
-                self.open_child_tab(tab_ix, path.clone(), *activate, window, cx);
+                if self.tabs_allowed(cx) {
+                    self.open_child_tab(tab_ix, path.clone(), *activate, window, cx);
+                } else {
+                    source.update(cx, |e, cx| e.navigate(path.clone(), NavKind::New, cx));
+                }
             }
             ExplorerEvent::OpenInSplit { path } => {
-                self.open_in_split(tab_ix, pane_ix, path.clone(), window, cx);
+                if self.split_allowed(cx) {
+                    self.open_in_split(tab_ix, pane_ix, path.clone(), window, cx);
+                }
             }
             ExplorerEvent::LockedNav { path, select } => {
                 self.open_child_tab(tab_ix, path.clone(), true, window, cx);
@@ -199,6 +205,9 @@ impl Workspace {
                     .update(cx, |e, cx| e.create_on_arrival(kind, dir, cx));
             }
             ExplorerEvent::ToggleSplit => {
+                if !self.split_allowed(cx) {
+                    return;
+                }
                 if self.tabs[tab_ix].is_split() {
                     self.unsplit(tab_ix, pane_ix, window, cx);
                 } else {
@@ -235,9 +244,21 @@ impl Workspace {
             ExplorerEvent::PageShown { .. } | ExplorerEvent::PageHidden { .. } => {
                 self.on_history_page(source, event, window, cx);
             }
-            ExplorerEvent::OpenHome => self.open_home(false, window, cx),
-            ExplorerEvent::UpToHome(drive) => self.open_home_from_drive(drive, window, cx),
-            ExplorerEvent::PathFromHome(path) => self.path_from_home(source, path, window, cx),
+            ExplorerEvent::OpenHome => {
+                if !self.is_picker() {
+                    self.open_home(false, window, cx);
+                }
+            }
+            ExplorerEvent::UpToHome(drive) => {
+                if !self.is_picker() {
+                    self.open_home_from_drive(drive, window, cx);
+                }
+            }
+            ExplorerEvent::PathFromHome(path) => {
+                if !self.is_picker() {
+                    self.path_from_home(source, path, window, cx);
+                }
+            }
             ExplorerEvent::Navigated {
                 path,
                 stepped,
@@ -269,12 +290,18 @@ impl Workspace {
                 shown,
                 position,
                 by_key,
-            } => self.open_pane_bar_menu(*item, shown, *position, *by_key, cx),
+            } => {
+                if !self.is_picker() {
+                    self.open_pane_bar_menu(*item, shown, *position, *by_key, cx);
+                }
+            }
             ExplorerEvent::HistoryMenu { back, position } => {
                 self.open_history_menu(source, *back, *position, cx);
             }
             ExplorerEvent::ImportSettings(path) => {
-                self.import_settings_from_menu(path.clone(), window, cx);
+                if !self.is_picker() {
+                    self.import_settings_from_menu(path.clone(), window, cx);
+                }
             }
             ExplorerEvent::FocusOtherPane => {
                 self.activate_pane(tab_ix, 1 - pane_ix.min(1), window, cx);
@@ -284,6 +311,9 @@ impl Workspace {
             }
             ExplorerEvent::Arrived { dir, names } => {
                 self.select_arrived_beside(tab_ix, pane_ix, dir, names, cx);
+            }
+            ExplorerEvent::PickFiles(paths) => {
+                crate::file_picker::picked(self, paths.clone(), window, cx);
             }
         }
     }

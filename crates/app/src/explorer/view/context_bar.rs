@@ -371,7 +371,8 @@ impl Explorer {
                     tools.push(self.bar_item(Item::Compare, compare, cx));
                 }
                 Item::Preview if shown => {
-                    let preview = preview_button(self.display.preview_pane, cx);
+                    let preview =
+                        preview_button(self.display.preview_pane, self.picker_mode.is_active(), cx);
                     tools.push(self.bar_item(Item::Preview, preview, cx));
                 }
                 Item::Split if shown => {
@@ -1121,16 +1122,26 @@ fn action_button(
     button.toolbar_button(id, on_click)
 }
 
-/// Toggle the side preview pane (setting shared by all tabs).
-fn preview_button(on: bool, cx: &mut Context<Explorer>) -> impl IntoElement + use<> {
+/// Toggle the side preview pane (independent setting inside Open/Save dialogs).
+fn preview_button(on: bool, picker: bool, cx: &mut Context<Explorer>) -> impl IntoElement + use<> {
     use crate::settings::SettingsStore;
     crate::components::Toggle::new("toggle-preview", Icon::Preview, t!("ctx.preview"), on)
         .into_div()
         .toolbar_button(
             "toggle-preview",
             cx.listener(move |_, _: &ClickEvent, _, cx| {
-                SettingsStore::global(cx)
-                    .update(cx, |s, cx| s.update(|st| st.preview_pane = !on, cx));
+                SettingsStore::global(cx).update(cx, |s, cx| {
+                    s.update(
+                        |st| {
+                            if picker {
+                                st.dialog_preview_pane = !on;
+                            } else {
+                                st.preview_pane = !on;
+                            }
+                        },
+                        cx,
+                    );
+                });
             }),
         )
         .tooltip_below(t!("ctx.preview"))

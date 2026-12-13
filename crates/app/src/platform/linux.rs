@@ -17,5 +17,6 @@ pub(crate) mod tray;
 mod video;
 
 pub(crate) use super::unported::VirtualDrop;
+pub(crate) use super::unported::dialog;
 pub(crate) use shell::SystemShell;
 pub(crate) use video::SharedTexture;

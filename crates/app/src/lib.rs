@@ -16,6 +16,8 @@
 //!                               like starting Arke (Settings › "New windows open to")
 //!   arke --search <text>        a new window searching the whole computer for <text>
 //!   arke --restore-explorer     undo the folder handler registration and turn the setting off
+//!   arke --restore-dialogs      undo the Open/Save dialog registration and turn the setting off
+//!   arke --pick <pipe>          (internal) show Arke's Open/Save picker window for `arke_dialog.dll`
 //!   arke --uninstall [--keep-settings] [--quiet] [--dry-run]
 //!                               remove Arke from this PC (see `uninstall.rs`)
 //!   arke --shell-host           (internal) hidden context menu process, see `shell_host.rs`
@@ -80,6 +82,7 @@ mod crashlog;
 mod disk_turns;
 mod explorer;
 mod external;
+mod file_picker;
 mod finish_first;
 mod folder_views;
 mod follow_settings;
@@ -169,9 +172,9 @@ use crate::child_hosts::{prewarm_shell_host, run_shell_host, run_thumb_host, run
 use crate::cli::{Args, BenchArg, edit_label, parse_args, text_args};
 use crate::explorer::Services;
 use crate::follow_settings::{
-    follow_autostart_setting, follow_drive_removals, follow_jump_list, follow_language_setting,
-    follow_pin_identity, follow_start_menu_setting, follow_takeover_setting, follow_update_route,
-    follow_win_e_hook, start_type_names,
+    follow_autostart_setting, follow_dialog_setting, follow_drive_removals, follow_jump_list,
+    follow_language_setting, follow_pin_identity, follow_start_menu_setting,
+    follow_takeover_setting, follow_update_route, follow_win_e_hook, start_type_names,
 };
 use crate::instance::{OpenRequest, Page, Request};
 use crate::open_request::{
@@ -279,6 +282,17 @@ pub fn run() -> std::process::ExitCode {
     // Nothing else starts: no log file, tray, window or resident process.
     if args.restore_explorer {
         return if platform::takeover::restore_cli() {
+            std::process::ExitCode::SUCCESS
+        } else {
+            std::process::ExitCode::FAILURE
+        };
+    }
+    if args.restore_dialogs {
+        let reg_ok = platform::dialog::restore_default().is_ok();
+        let settings_ok = settings::default_path()
+            .as_deref()
+            .is_none_or(settings::turn_off_dialogs);
+        return if reg_ok && settings_ok {
             std::process::ExitCode::SUCCESS
         } else {
             std::process::ExitCode::FAILURE
@@ -416,6 +430,8 @@ fn app_main(mut args: Args) {
     } else if args.resident || args.quit {
         let request = if args.quit {
             Request::Quit
+        } else if let Some(pipe) = &args.pick {
+            Request::Pick(pipe.clone())
         } else if let Some(text) = &args.search {
             Request::Search(text.clone())
         } else {
@@ -466,6 +482,7 @@ fn app_main(mut args: Args) {
     let start_path = args.path;
     let start_page = args.page;
     let start_search = args.search;
+    let start_pick = args.pick;
     let resident = listener.is_some();
     // The folder verbs may call the resident Arke over COM (#340).
     if resident && bench.is_none() && platform::takeover::registration_allowed() {
@@ -579,6 +596,7 @@ fn app_main(mut args: Args) {
         // or not; only the resident Arke decides whether the folder verbs call it.
         if bench.is_none() {
             platform::takeover::follow_registration(&store, resident, cx);
+            follow_dialog_setting(&store, cx);
         }
         if bench.is_none() {
             follow_jump_list(&store, cx);
@@ -633,7 +651,10 @@ fn app_main(mut args: Args) {
         let benchmarking = bench.is_some();
         finish_first::init(services.clone(), cx);
         quit_with_last_window(resident, cx);
-        let first_window_opened = if background {
+        let first_window_opened = if let Some(pipe) = start_pick {
+            file_picker::begin(pipe, &services, cx);
+            true
+        } else if background {
             true
         } else if let Some(page) = start_page {
             open_target(cx, &services, page.target(), &[], None)

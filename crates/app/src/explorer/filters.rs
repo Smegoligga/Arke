@@ -45,9 +45,9 @@ const NET_READERS: usize = 8;
 /// The dropdown filters, in panel order.
 pub(crate) const FACETS: [Facet; 3] = [Facet::Type, Facet::Size, Facet::Date];
 
-/// Inputs a filter result depends on: directory, content version, sort, query. Any change means
-/// recompute.
-pub(super) type FilterKey = (Gen, u64, SortSpec, String);
+/// Inputs a filter result depends on: directory, content version, sort, query, and picker filter.
+/// Any change means recompute.
+pub(super) type FilterKey = (Gen, u64, SortSpec, String, super::PickerFilter);
 
 /// A filter result and the inputs it was made from.
 pub(super) struct Filtered {
@@ -832,12 +832,13 @@ impl Explorer {
         });
         self.filter.inflight = Some(key.clone());
         let fs = Arc::clone(&self.services.fs);
+        let picker_filter = self.picker_filter.clone();
         let (tx, rx) = flume::unbounded::<Found>();
         spawn_thread("content-filter", move || {
             let candidates: Vec<Entry> = filter_by_query(&entries, &query)
                 .unwrap_or_default()
                 .into_iter()
-                .filter(worth_reading)
+                .filter(|e| picker_filter.allows(e) && worth_reading(e))
                 .collect();
             total.store(candidates.len(), Ordering::Relaxed);
             let _ = tx.send(Found::Progress);

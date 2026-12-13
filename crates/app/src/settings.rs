@@ -993,6 +993,29 @@ pub(crate) struct Settings {
     /// With `open_folders_in_arke`, Win+E and File Explorer started from the taskbar or Start
     /// (the same verb) open Arke too. Off: File Explorer started on purpose stays File Explorer.
     pub(crate) win_e_opens_arke: bool,
+    /// Use Arke instead of Windows' native Open / Save file dialogs (`arke_dialog.dll` per-user
+    /// COM proxy).
+    pub(crate) replace_file_dialogs: bool,
+    /// Programs (exe names, lower-case) that keep Windows' own Open / Save dialogs even when
+    /// `replace_file_dialogs` is on; mirrored to `%LOCALAPPDATA%\Arke\dialog-windows-apps.txt`.
+    pub(crate) dialog_windows_apps: Vec<String>,
+    /// Pinned starting folder per calling app (exe name -> folder path) for Open / Save dialogs.
+    pub(crate) dialog_folders: std::collections::BTreeMap<String, String>,
+    /// Last folder picked per calling app (exe name -> folder path) when the app only gave a
+    /// default folder.
+    pub(crate) dialog_last_folders: std::collections::BTreeMap<String, String>,
+    /// Remembered size (`[width, height]` logical px) of Arke's Open / Save picker window.
+    pub(crate) picker_size: Option<[u16; 2]>,
+    /// Show navigation sidebar (Favorites, This PC, Network) in Arke's Open / Save dialog.
+    pub(crate) dialog_show_sidebar: bool,
+    /// Show the horizontal tab strip (with Arke's open folders) in Arke's Open / Save dialog.
+    pub(crate) dialog_show_tabs: bool,
+    /// Show Arke's full file-operations toolbar (Cut, Copy, Paste, Rename, Delete, Split) inside
+    /// the Open / Save dialog instead of the compact dialog toolbar.
+    pub(crate) dialog_full_toolbar: bool,
+    /// Show the preview pane inside Arke's Open / Save dialog (independent of Explorer's own
+    /// `preview_pane`).
+    pub(crate) dialog_preview_pane: bool,
     /// One window: folders from other programs (#11), Win+E and Arke started again open as a tab
     /// in the window used last instead of a window of their own. "Open in new window" still opens
     /// one. Before 0.7 `open_external_in_tab` (see [`Settings::migrate_single_window`]).
@@ -1253,6 +1276,15 @@ impl Default for Settings {
             keep_running: true,
             open_folders_in_arke: false,
             win_e_opens_arke: false,
+            replace_file_dialogs: false,
+            dialog_windows_apps: Vec::new(),
+            dialog_folders: std::collections::BTreeMap::new(),
+            dialog_last_folders: std::collections::BTreeMap::new(),
+            picker_size: None,
+            dialog_show_sidebar: true,
+            dialog_show_tabs: false,
+            dialog_full_toolbar: false,
+            dialog_preview_pane: false,
             single_window: true,
             nav_scope: NavScope::AcrossTabs,
             swipe_nav: true,
@@ -1833,6 +1865,22 @@ pub(crate) fn turn_off_takeover(path: &Path) -> bool {
         return true;
     }
     settings.open_folders_in_arke = false;
+    save(path, &settings).is_ok()
+}
+
+/// Turns "Open and Save dialogs" off in the settings file (for `--restore-dialogs` and
+/// `--uninstall`, which run without the UI). A missing file counts as off.
+pub(crate) fn turn_off_dialogs(path: &Path) -> bool {
+    if !path.exists() {
+        return true;
+    }
+    let Some(mut settings) = load(path) else {
+        return false;
+    };
+    if !settings.replace_file_dialogs {
+        return true;
+    }
+    settings.replace_file_dialogs = false;
     save(path, &settings).is_ok()
 }
 

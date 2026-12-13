@@ -564,6 +564,26 @@ impl Explorer {
         cx.notify();
     }
 
+    /// Monotonic selection revision counter for cheap change detection.
+    pub(crate) const fn selection_revision(&self) -> u64 {
+        self.selection.revision()
+    }
+
+    /// Currently selected entries as `(full_path, is_dir)` pairs.
+    pub(crate) fn selection_with_kind(&self) -> Vec<(PathBuf, bool)> {
+        self.menu_targets()
+    }
+
+    /// Activates a file: picks it in Open / Save dialog mode, or launches it through the shell
+    /// in normal Explorer mode.
+    pub(super) fn activate_file(&self, path: PathBuf, cx: &mut Context<Self>) {
+        if self.picker_mode.is_active() {
+            cx.emit(ExplorerEvent::PickFiles(vec![path]));
+        } else {
+            self.open_file(path, cx);
+        }
+    }
+
     pub(super) fn open_selected(
         &mut self,
         _: &OpenSelected,
@@ -585,12 +605,19 @@ impl Explorer {
                 .map(|(path, _)| path)
                 .collect();
             if files.len() > 1 {
-                self.open_files(files, cx);
+                if self.picker_mode.is_active() {
+                    cx.emit(ExplorerEvent::PickFiles(files));
+                } else {
+                    self.open_files(files, cx);
+                }
                 return;
             }
         }
         if let Some(ix) = self.current_cursor() {
             self.open_index(ix, cx);
+        } else if self.picker_mode.is_active() {
+            // Enter on an empty selection acts like pressing the dialog's OK button.
+            cx.emit(ExplorerEvent::PickFiles(Vec::new()));
         }
     }
 
@@ -684,6 +711,23 @@ impl Explorer {
         }
         if is_dir {
             self.navigate(path, NavKind::New, cx);
+        } else if self.picker_mode.is_active() {
+            if path
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("lnk"))
+            {
+                let shell = Arc::clone(&self.services.shell);
+                let tx = self.events_tx.clone();
+                spawn_thread("picker-shortcut", move || {
+                    if let Some((target, true)) = shell.shortcut_target(&path) {
+                        let _ = tx.send(AppEvent::OpenFolder(target));
+                    } else {
+                        let _ = tx.send(AppEvent::PickFiles(vec![path]));
+                    }
+                });
+            } else {
+                cx.emit(ExplorerEvent::PickFiles(vec![path]));
+            }
         } else {
             self.open_file(path, cx);
         }
