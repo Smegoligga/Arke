@@ -217,6 +217,14 @@ text before anything is sent. If Arke won't start, the log is `%LOCALAPPDATA%\Ar
 Linux, `~/.local/state/arke/arke.log`). Ideas and wording corrections are welcome as
 [issues](https://github.com/Koimsurai/Arke/issues) too.
 
+## Supporting Arke
+
+Arke is free and open source, with no paid version, and every feature is for everyone. If you'd like to
+say thanks, you can on [Ko-fi](https://ko-fi.com/koimsurai) or, with WeChat Pay or Alipay, on
+[爱发电 (Afdian)](https://afdian.com/a/koimsurai).
+The money goes only to the AI tools Arke is built with and to machines to test it on. It unlocks nothing,
+and not supporting is completely fine.
+
 ## Building from source
 
 You need Windows 10 or 11, the MSVC build tools and rustup.

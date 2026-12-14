@@ -224,6 +224,13 @@ o bloqueio do BitLocker e o espaço livre (rótulos ocultos). Você vê o texto 
 Se o Arke não iniciar, o log está em `%LOCALAPPDATA%\Arke\arke.log`. Ideias e
 correções de texto também são bem-vindas como [issues](https://github.com/Koimsurai/Arke/issues).
 
+## Apoiar o Arke
+
+O Arke é gratuito e de código aberto, não tem versão paga, e todos os recursos são para todos. Se quiser
+agradecer, você pode fazer isso pelo [Ko-fi](https://ko-fi.com/koimsurai) ou pelo
+[爱发电 (Afdian)](https://afdian.com/a/koimsurai), que aceita WeChat Pay e Alipay. O dinheiro vai apenas para as ferramentas de IA usadas no desenvolvimento do Arke e para máquinas
+de teste. Ele não desbloqueia nada, e não contribuir não é problema nenhum.
+
 ## Compilar a partir do código-fonte
 
 Você precisa do Windows 10 ou 11, das ferramentas de build do MSVC e do rustup.
