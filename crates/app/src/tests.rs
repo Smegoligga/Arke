@@ -2445,9 +2445,15 @@ fn open_recycle(cx: &mut VisualTestContext) {
     press_as(cx, if in_tree { "TreeItem" } else { "Button" }, &title);
 }
 
-/// Closes Settings from the sidebar's Settings row, which closes it while it is shown.
+/// Closes Settings from the Arke logo menu, which toggles it closed while it is shown.
 fn close_settings(cx: &mut VisualTestContext) {
-    click_drawn(cx, "open-settings");
+    let trigger = if cx.debug_bounds("brand-menu").is_some() {
+        "brand-menu"
+    } else {
+        "title-brand-menu"
+    };
+    click_drawn(cx, trigger);
+    side_menus::pick(cx, &t!("settings.title"));
 }
 
 /// A fake bin with `names` (deleted from `C:\o`, newest first in the list), and the open

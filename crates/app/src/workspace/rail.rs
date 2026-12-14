@@ -389,27 +389,8 @@ impl Sidebar {
         };
         let props = &self.props;
         let (back_tip, forward_tip) = props.nav_tips.clone();
-        // The navigation group's buttons put here (#707), in their order, each unless hidden
-        // (while the layout editor is open, the hidden ones too, faded). Whatever is in the
-        // panes' bars leaves the row the mark, the drag area and the sidebar's button.
         let editing = marks::on();
-        let here: Vec<(crate::layout::Item, bool)> = SettingsStore::try_global(cx).map_or_else(
-            || {
-                crate::layout::Region::Nav
-                    .items()
-                    .iter()
-                    .map(|i| (*i, false))
-                    .collect()
-            },
-            |s| {
-                let s = &s.read(cx).settings;
-                crate::layout::nav_order(crate::settings::NavPlace::SidebarTop, s)
-                    .into_iter()
-                    .map(|i| (i, crate::layout::is_hidden(i, s)))
-                    .filter(|(_, hidden)| editing || !hidden)
-                    .collect()
-            },
-        );
+        let here = Self::brand_nav_items(editing, cx);
         let here = if editing { here } else { Self::fitting(here) };
         // Where the layout editor finds the group's buttons and the row (`layout/marks.rs`).
         let mark = |item| marks::mark(div(), Mark::Item(item));
@@ -458,16 +439,18 @@ impl Sidebar {
                 .flex()
                 .items_center()
                 .gap(theme::s_2())
-                // The mark and the space around it drag the window too, as File Explorer's top
-                // left does: a window pushed mostly off the right edge shows only this part
-                // (#1116). Same left edge as the sidebar items below.
+                // Arke logo button: opens the unified app menu (Edit layout & Settings).
                 .child(
-                    super::drag_area_of("brand-mark", self.workspace.clone())
+                    div()
                         .h_full()
                         .flex()
                         .items_center()
-                        .pl(theme::s_12())
-                        .child(crate::brand::sidebar_mark()),
+                        .pl(theme::s_8())
+                        .child(Workspace::brand_menu_trigger(
+                            "brand-menu",
+                            self.workspace.clone(),
+                            cx,
+                        )),
                 )
                 .children(buttons)
                 .child(
@@ -484,14 +467,38 @@ impl Sidebar {
         )
     }
 
+    fn brand_nav_items(editing: bool, cx: &App) -> Vec<(crate::layout::Item, bool)> {
+        SettingsStore::try_global(cx).map_or_else(
+            || {
+                crate::layout::Region::Nav
+                    .items()
+                    .iter()
+                    .copied()
+                    .filter(|i| editing || *i != crate::layout::Item::EditLayout)
+                    .map(|i| (i, false))
+                    .collect()
+            },
+            |s| {
+                let s = &s.read(cx).settings;
+                crate::layout::nav_order(crate::settings::NavPlace::SidebarTop, s)
+                    .into_iter()
+                    .map(|i| (i, crate::layout::is_hidden(i, s)))
+                    .filter(|(item, hidden)| {
+                        editing || (!hidden && *item != crate::layout::Item::EditLayout)
+                    })
+                    .collect()
+            },
+        )
+    }
+
     /// The buttons of the sidebar's top row a narrow sidebar has room for, beside the mark and the
     /// sidebar's own button, which they pushed out over the tabs (#985). The layout editor's goes
     /// first (it is in the menus too), then Refresh (F5), then Forward.
     fn fitting(mut here: Vec<(crate::layout::Item, bool)>) -> Vec<(crate::layout::Item, bool)> {
         use crate::layout::Item;
-        let mark = theme::s_4() + theme::icon() + theme::s_8() + theme::s_2();
+        let mark = theme::h_ctl() + theme::s_2();
         let toggle = theme::s_2() + theme::h_ctl() + theme::s_8();
-        let room = theme::sidebar_full_width() - theme::s_12() - mark - toggle;
+        let room = theme::sidebar_full_width() - theme::s_8() - mark - toggle;
         let button = theme::h_ctl() + theme::s_2();
         for item in [Item::EditLayout, Item::Refresh, Item::Forward] {
             if button * here.len() as f32 <= room {
@@ -591,7 +598,6 @@ impl Sidebar {
     pub(super) fn render_rail(&self, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
         let horizontal = Workspace::horizontal_tabs(cx);
         let home_open = self.props.home_open;
-        let settings_open = self.props.settings_open;
         let peek = SettingsStore::global(cx).read(cx).settings.sidebar_peek;
         // The sections in the order arranged, as in the full sidebar (R-10): the tabs part them
         // into the buttons above the tabs and the ones below. Hidden sections (#323) leave the
@@ -691,7 +697,11 @@ impl Sidebar {
                 ))
             })
             .child(div().flex_1().min_h(theme::s_8()))
-            .child(self.rail_settings(settings_open, cx))
+            .child(Workspace::brand_menu_trigger(
+                "rail-brand-menu",
+                self.workspace.clone(),
+                cx,
+            ))
     }
 
     /// The buttons of `sections`, in their order: Home where it was moved among them, the
@@ -754,39 +764,6 @@ impl Sidebar {
             self.on_window(|this, e: &MouseDownEvent, window, cx| {
                 this.open_page_in_background(
                     super::pages::PageKind::Home,
-                    e.modifiers.control,
-                    window,
-                    cx,
-                );
-            }),
-        )
-        .into_any_element()
-    }
-
-    /// Settings, with a dot for a new version where the full sidebar shows "Update available".
-    fn rail_settings(&self, settings_open: bool, cx: &App) -> AnyElement {
-        rail_button(
-            "rail-settings",
-            icon(Icon::Settings, settings_open),
-            &t!("settings.title"),
-            settings_open,
-        )
-        .children(update_dot(cx))
-        .on_click(self.on_window(move |this, e: &ClickEvent, window, cx| {
-            if this.ctrl_clicked_page(super::pages::PageKind::Settings, e.modifiers(), window, cx) {
-                return;
-            }
-            if settings_open {
-                this.close_settings(&super::settings_panel::CloseSettings, window, cx);
-            } else {
-                this.open_settings(&super::settings_panel::OpenSettings, window, cx);
-            }
-        }))
-        .on_mouse_down(
-            MouseButton::Middle,
-            self.on_window(|this, e: &MouseDownEvent, window, cx| {
-                this.open_page_in_background(
-                    super::pages::PageKind::Settings,
                     e.modifiers.control,
                     window,
                     cx,
@@ -1266,12 +1243,12 @@ impl Sidebar {
                     .flatten(),
             )
             .child(self.render_places_and_tabs(cx))
-            .child(self.render_sidebar_footer(cx))
+            .children(Self::render_sidebar_footer(cx))
     }
 }
 
 /// The new-version dot on the Settings button.
-fn update_dot(cx: &App) -> Option<AnyElement> {
+pub(super) fn update_dot(cx: &App) -> Option<AnyElement> {
     crate::update::UpdateState::has_news(cx).then(|| {
         div()
             .absolute()

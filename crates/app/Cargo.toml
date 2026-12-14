@@ -19,6 +19,7 @@ name = "arke"
 path = "src/main.rs"
 
 [dependencies]
+arke-catalog.workspace = true
 arke-core.workspace = true
 arke-dialog.workspace = true
 arke-notes.workspace = true

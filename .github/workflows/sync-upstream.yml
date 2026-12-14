@@ -63,20 +63,24 @@ jobs:
 
           upstream_sha="$(git rev-parse upstream/main)"
           ahead="$(git rev-list --count HEAD..upstream/main)"
-          echo "upstream_sha=$upstream_sha" >> "$GITHUB_OUTPUT"
-          echo "ahead=$ahead" >> "$GITHUB_OUTPUT"
+          {
+            echo "upstream_sha=$upstream_sha"
+            echo "ahead=$ahead"
+          } >> "$GITHUB_OUTPUT"
 
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
           if [ "$ahead" -gt 0 ]; then
-            if ! git merge --no-edit --no-ff "$upstream_sha"; then
+            if ! bash .github/scripts/merge-upstream.sh "$upstream_sha"; then
               conflicts="$(git diff --name-only --diff-filter=U | paste -sd ', ' -)"
               git merge --abort || true
-              echo "needed=true" >> "$GITHUB_OUTPUT"
-              echo "conflict=true" >> "$GITHUB_OUTPUT"
-              echo "release_tag=" >> "$GITHUB_OUTPUT"
-              echo "conflict_files=$conflicts" >> "$GITHUB_OUTPUT"
+              {
+                echo "needed=true"
+                echo "conflict=true"
+                echo "release_tag="
+                echo "conflict_files=$conflicts"
+              } >> "$GITHUB_OUTPUT"
               echo "Merge conflict with upstream ($upstream_sha): $conflicts"
               exit 0
             fi
@@ -102,10 +106,12 @@ jobs:
             needed="true"
           fi
 
-          echo "needed=$needed" >> "$GITHUB_OUTPUT"
-          echo "conflict=false" >> "$GITHUB_OUTPUT"
-          echo "release_tag=$release_tag" >> "$GITHUB_OUTPUT"
-          echo "conflict_files=" >> "$GITHUB_OUTPUT"
+          {
+            echo "needed=$needed"
+            echo "conflict=false"
+            echo "release_tag=$release_tag"
+            echo "conflict_files="
+          } >> "$GITHUB_OUTPUT"
           echo "needed=$needed ahead=$ahead upstream_sha=$upstream_sha release_tag=$release_tag"
 
   # Full Windows gate before anything reaches main: formatting, unused deps, clippy, and nextest.
@@ -135,7 +141,7 @@ jobs:
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git fetch --no-tags https://github.com/Koimsurai/Arke.git main
-            git merge --no-edit --no-ff "$UPSTREAM_SHA"
+            bash .github/scripts/merge-upstream.sh "$UPSTREAM_SHA"
           fi
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
@@ -205,7 +211,7 @@ jobs:
 
           if [ "$AHEAD" -gt 0 ]; then
             git fetch --no-tags https://github.com/Koimsurai/Arke.git main
-            git merge --no-edit --no-ff "$UPSTREAM_SHA"
+            bash .github/scripts/merge-upstream.sh "$UPSTREAM_SHA"
             git -c "http.https://github.com/.extraheader=$auth_header" push origin HEAD:refs/heads/main
           fi
 
@@ -261,7 +267,17 @@ jobs:
             reason="Checks passed for upstream \`$UPSTREAM_SHA\`, but pushing to \`main\` or tagging failed (if upstream modified \`.github/workflows/\`, make sure secret \`UPSTREAM_SYNC_TOKEN\` has \`workflows\` permission)."
           fi
 
-          body="$(printf 'Automated sync from `Koimsurai/Arke` could not complete.\n\n- **Upstream commit:** `%s`\n- **Reason:** %s\n- **Workflow run:** %s\n\nResolve locally with:\n```bash\ngit fetch upstream && git merge upstream/main\n```\n' "$UPSTREAM_SHA" "$reason" "$RUN_URL")"
+          body="$(printf '%s\n' \
+            "Automated sync from \`Koimsurai/Arke\` could not complete." \
+            "" \
+            "- **Upstream commit:** \`$UPSTREAM_SHA\`" \
+            "- **Reason:** $reason" \
+            "- **Workflow run:** $RUN_URL" \
+            "" \
+            "Resolve locally with:" \
+            "\`\`\`bash" \
+            "git fetch upstream && git merge upstream/main" \
+            "\`\`\`")"
 
           existing="$(gh issue list --repo "$REPO" --label upstream-sync --state open --limit 1 --json number --jq '.[0].number // empty')"
           if [ -n "$existing" ]; then

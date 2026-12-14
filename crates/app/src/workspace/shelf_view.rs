@@ -77,6 +77,18 @@ impl Workspace {
                 self.active_view()
                     .update(cx, |e, cx| e.shelf_to_here(is_move, cx));
             }
+            SidebarAction::ShelfToCollection => {
+                let paths: Vec<PathBuf> = ShelfStore::global(cx)
+                    .read(cx)
+                    .shelf()
+                    .items()
+                    .iter()
+                    .map(|item| item.path.clone())
+                    .collect();
+                if !paths.is_empty() {
+                    self.open_new_collection_modal(paths, window, cx);
+                }
+            }
             SidebarAction::ShelfClear => {
                 ShelfStore::global(cx).update(cx, ShelfStore::clear);
             }
@@ -128,6 +140,10 @@ impl Workspace {
             ));
         }
         if store.is_some_and(|s| !s.shelf().is_empty()) {
+            items.push((
+                t!("catalog.save_shelf_as_collection").into_owned().into(),
+                SidebarAction::ShelfToCollection,
+            ));
             items.push((
                 t!("shelf.clear").into_owned().into(),
                 SidebarAction::ShelfClear,

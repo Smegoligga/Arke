@@ -45,9 +45,9 @@ const NET_READERS: usize = 8;
 /// The dropdown filters, in panel order.
 pub(crate) const FACETS: [Facet; 3] = [Facet::Type, Facet::Size, Facet::Date];
 
-/// Inputs a filter result depends on: directory, content version, sort, query, and picker filter.
-/// Any change means recompute.
-pub(super) type FilterKey = (Gen, u64, SortSpec, String, super::PickerFilter);
+/// Inputs a filter result depends on: directory, content version, sort, query, picker filter, and
+/// catalog revision (0 when the query has no `tag:`/`note:` terms). Any change means recompute.
+pub(super) type FilterKey = (Gen, u64, SortSpec, String, super::PickerFilter, u64);
 
 /// A filter result and the inputs it was made from.
 pub(super) struct Filtered {

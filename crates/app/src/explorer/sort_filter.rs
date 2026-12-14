@@ -272,42 +272,21 @@ impl Explorer {
         !self.search.mode && (!self.query.trim().is_empty() || self.picker_filter.is_active())
     }
 
-    /// Configures this pane for Arke's Open / Save picker window.
-    pub(crate) fn set_picker_mode(
-        &mut self,
-        filter: super::PickerFilter,
-        force_hidden: bool,
-        cx: &mut Context<Self>,
-    ) {
-        self.picker_mode = super::PickerMode::Active;
-        let settings = crate::settings::SettingsStore::global(cx)
-            .read(cx)
-            .settings
-            .clone();
-        self.display.preview_pane = settings.dialog_preview_pane;
-        self.display.search_in_path = true;
-        self.display.bar = crate::layout::Bar::for_dialog(&settings);
-        if force_hidden && !self.display.show_hidden {
-            self.display.show_hidden = true;
-            self.reload(cx);
-        }
-        self.set_picker_filter(filter, cx);
-        cx.notify();
-    }
-
-    /// Updates the picker file-type filter and recomputes the visible list.
-    pub(crate) fn set_picker_filter(
-        &mut self,
-        filter: super::PickerFilter,
-        cx: &mut Context<Self>,
-    ) {
-        if self.picker_filter == filter {
-            return;
-        }
-        self.picker_filter = filter;
-        self.ensure_filtered(cx);
-        self.resolve_cursor();
-        cx.notify();
+    fn filter_key(&self, has_catalog: bool, cx: &gpui::App) -> Option<FilterKey> {
+        let model = self.model.as_ref()?;
+        let catalog_rev = if has_catalog {
+            crate::catalog_store::CatalogStore::try_global(cx).map_or(0, |s| s.read(cx).revision())
+        } else {
+            0
+        };
+        Some((
+            model.generation,
+            model.version,
+            model.sorted_by,
+            self.query.clone(),
+            self.picker_filter.clone(),
+            catalog_rev,
+        ))
     }
 
     pub(super) fn ensure_filtered(&mut self, cx: &mut Context<Self>) {
@@ -315,34 +294,45 @@ impl Explorer {
             self.filter.clear();
             return;
         }
-        let Some(model) = &self.model else { return };
-        let key: FilterKey = (
-            model.generation,
-            model.version,
-            model.sorted_by,
-            self.query.clone(),
-            self.picker_filter.clone(),
-        );
+        let has_query = !self.query.trim().is_empty();
+        let query = Query::parse(&self.query, crate::platform::sys::clock());
+        let query_has_catalog = has_query && query.has_catalog_filters();
+        let Some(key) = self.filter_key(query_has_catalog, cx) else {
+            return;
+        };
         if self.filter.result.as_ref().is_some_and(|f| f.key == key)
             || self.filter.inflight.as_ref() == Some(&key)
         {
             return;
         }
+        let Some(model) = &self.model else { return };
         let entries = Arc::clone(&model.entries);
-        let has_query = !self.query.trim().is_empty();
-        let query = Query::parse(&self.query, crate::platform::sys::clock());
         if has_query && query.content_needle().is_some() {
             self.start_content_filter(key, entries, query, cx);
             return;
         }
         self.filter.content = None;
         let picker_filter = self.picker_filter.clone();
+        let dir = model.path.clone();
+        let catalog = query_has_catalog
+            .then(|| {
+                crate::catalog_store::CatalogStore::try_global(cx).map(|s| s.read(cx).snapshot())
+            })
+            .flatten();
         let apply = move |entries: &[Entry]| -> Vec<Entry> {
-            let base: Vec<Entry> = if has_query {
+            let mut base: Vec<Entry> = if has_query {
                 filter_by_query(entries, &query).unwrap_or_default()
             } else {
                 entries.to_vec()
             };
+            if let Some(cat) = &catalog {
+                let note_needle = query.note_needle().unwrap_or("");
+                base.retain(|entry| {
+                    let path = dir.join(&*entry.name);
+                    cat.matches_tag_filters(&path, &query.tags)
+                        && cat.matches_note_filter(&path, note_needle)
+                });
+            }
             if picker_filter.is_active() {
                 base.into_iter()
                     .filter(|entry| picker_filter.allows(entry))
@@ -370,15 +360,7 @@ impl Explorer {
                 .await;
             let _ = this.update(cx, |this, cx| {
                 this.filter.inflight = None;
-                let current = this.model.as_ref().map(|m| {
-                    (
-                        m.generation,
-                        m.version,
-                        m.sorted_by,
-                        this.query.clone(),
-                        this.picker_filter.clone(),
-                    )
-                });
+                let current = this.filter_key(query_has_catalog, cx);
                 if this.is_filtering() && current.as_ref() == Some(&key) {
                     this.filter.result = Some(Filtered {
                         key,

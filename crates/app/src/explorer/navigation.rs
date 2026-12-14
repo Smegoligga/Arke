@@ -783,7 +783,7 @@ impl Explorer {
         true
     }
 
-    pub(super) fn reload(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn reload(&mut self, cx: &mut Context<Self>) {
         // Navigation in flight: resend it (e.g. when toggling hidden files) instead of refreshing
         // the old folder.
         if let Some((path, kind, select)) = self

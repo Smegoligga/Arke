@@ -57,7 +57,8 @@ const fn menu_glyph(action: &SidebarAction) -> Option<Icon> {
             Icon::Folder
         }
         A::EjectDrive(_) => Icon::ArrowUp,
-        A::FormatDrive(_) => Icon::Drive,
+        A::FormatDrive(_) | A::SaveOfflineSnapshot(_) => Icon::Drive,
+        A::ShelfToCollection => Icon::Shelf,
         A::DiskCleanup(_) | A::EmptyRecycleBin => Icon::Trash,
         A::DisconnectDrive(_) => Icon::Power,
         A::MapDrive => Icon::NetDrive,
@@ -143,11 +144,13 @@ fn access_name(label: &str, action: &SidebarAction) -> Option<&'static str> {
         A::WindowRestore => "win_restore",
         A::WindowClose => "win_close",
         A::OpenSettings => "settings",
+        A::SaveOfflineSnapshot(_) => "offline_snapshot",
         A::MapDrive
         | A::RemoveRecent(_)
         | A::SetSidebarPeek(_)
         | A::ToggleFollow(_)
         | A::ShelfToHere { .. }
+        | A::ShelfToCollection
         | A::ShelfClear
         | A::ShelfRemove(_)
         | A::ShelfReveal(_)
@@ -204,6 +207,7 @@ const fn menu_group(action: &SidebarAction) -> u8 {
         A::DisconnectDrive(_)
         | A::EjectDrive(_)
         | A::FormatDrive(_)
+        | A::SaveOfflineSnapshot(_)
         | A::DiskCleanup(_)
         | A::ToggleSearchNetwork(_)
         | A::ForgetShare(_)
@@ -221,7 +225,7 @@ const fn menu_group(action: &SidebarAction) -> u8 {
         A::Unsplit(_) | A::CloseSide(_) => 6,
         A::WindowMinimize | A::WindowMaximize | A::WindowRestore | A::WindowClose => 7,
         A::OpenSettings => 8,
-        A::ShelfToHere { .. } => 9,
+        A::ShelfToHere { .. } | A::ShelfToCollection => 9,
         A::ShelfClear | A::ShelfRemove(_) => 10,
         A::HistoryJump { .. } | A::TimelineStep { .. } => 11,
         A::SetSidebarPeek(_) => 12,
@@ -386,6 +390,12 @@ impl Workspace {
                 items.push(row(
                     t!("sidebar.disconnect_drive"),
                     SidebarAction::DisconnectDrive(place.clone()),
+                ));
+            }
+            if drive || mapped || net_place {
+                items.push(row(
+                    t!("offline.save_snapshot"),
+                    SidebarAction::SaveOfflineSnapshot(place.clone()),
                 ));
             }
             if drive && view.services.shell.is_ejectable(path) {

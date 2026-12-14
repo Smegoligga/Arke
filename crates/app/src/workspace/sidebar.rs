@@ -43,6 +43,7 @@ use super::tabdrag::PlaceRow;
 use gpui::px;
 
 mod actions;
+mod catalog;
 mod favorites;
 mod layout;
 mod menu;
@@ -182,6 +183,10 @@ pub(super) enum SidebarAction {
     FormatDrive(PathBuf),
     /// Windows' Disk Cleanup for a drive.
     DiskCleanup(PathBuf),
+    /// Save all items on the shelf into a persistent manual collection.
+    ShelfToCollection,
+    /// Capture a compressed offline snapshot of a drive or network share.
+    SaveOfflineSnapshot(PathBuf),
     /// Arranging a region: a row of its menu (`workspace/arrange.rs`).
     Layout(super::arrange::LayoutAction),
 }
@@ -466,6 +471,8 @@ pub(crate) struct Sidebar {
     pub(super) sections_flip: std::rc::Rc<crate::motion::Flip<(crate::layout::Item, usize)>>,
     /// Whether [`Self::sections_flip`] notes where the rows are (the editor is open).
     pub(super) sections_flip_on: std::cell::Cell<bool>,
+    /// Collapse toggles for the catalog sidebar sections (Tags, Collections, Offline Drives).
+    catalog_ui: catalog::CatalogSidebarState,
 }
 
 impl Sidebar {
@@ -476,7 +483,11 @@ impl Sidebar {
             props: SidebarProps::default(),
             view_watch: None,
             _stores_watch: crate::redraw::follow(
-                Stores::SETTINGS | Stores::SHELF | Stores::WORKSPACES | Stores::UPDATE,
+                Stores::SETTINGS
+                    | Stores::SHELF
+                    | Stores::WORKSPACES
+                    | Stores::UPDATE
+                    | Stores::CATALOG,
                 cx,
             ),
             tree: Tree::default(),
@@ -523,6 +534,7 @@ impl Sidebar {
             tabs_glide: crate::motion::Glide::default(),
             sections_flip: std::rc::Rc::default(),
             sections_flip_on: std::cell::Cell::new(false),
+            catalog_ui: catalog::CatalogSidebarState::default(),
         }
     }
 
@@ -972,15 +984,21 @@ impl Sidebar {
             .map(Path::to_path_buf)
     }
 
-    /// The sidebar's bottom row, Settings.
-    pub(super) fn render_sidebar_footer(&self, cx: &mut Context<Self>) -> AnyElement {
-        div()
-            .relative()
-            .flex_none()
-            .flex()
-            .flex_col()
-            .child(self.render_settings_button(cx))
-            .into_any_element()
+    /// Compact sidebar footer shown only when an app update is available/ready to restart.
+    /// Settings lives in the Arke logo menu to keep the sidebar clean.
+    pub(super) fn render_sidebar_footer(cx: &App) -> Option<AnyElement> {
+        let badge = super::update_page::sidebar_badge(cx)?;
+        Some(
+            div()
+                .relative()
+                .flex_none()
+                .flex()
+                .items_center()
+                .px(theme::s_12())
+                .pb(theme::paper_gap())
+                .child(badge)
+                .into_any_element(),
+        )
     }
 
     /// The full sidebar in its column. Just expanded, it slides out from behind where the column of
@@ -1002,7 +1020,7 @@ impl Sidebar {
                     .flatten(),
             )
             .child(self.render_places_and_tabs(cx))
-            .children((!picker).then(|| self.render_sidebar_footer(cx)));
+            .children((!picker).then(|| Self::render_sidebar_footer(cx)).flatten());
         self.expand_cue.slide(
             body,
             window,

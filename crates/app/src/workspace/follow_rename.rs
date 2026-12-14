@@ -21,8 +21,13 @@ impl Workspace {
     }
 }
 
-/// `from` was renamed to `to`: every window follows.
+/// `from` was renamed to `to`: every window follows, and the catalog remaps tags/notes/collections.
 pub(crate) fn follow_rename_everywhere(from: &Path, to: &Path, cx: &mut App) {
+    if let Some(catalog) = crate::catalog_store::CatalogStore::try_global(cx) {
+        catalog.update(cx, |cat, cx| {
+            let _ = cat.remap_path(from, to, cx);
+        });
+    }
     for window in cx.windows() {
         if let Some(workspace) = window.downcast::<Workspace>() {
             let _ = workspace.update(cx, |ws, _, cx| ws.follow_rename(from, to, cx));

@@ -44,6 +44,7 @@ use crate::shell::{Access, ShellMenuEntry};
 mod access;
 mod archive;
 mod build;
+mod catalog;
 mod commands;
 mod drop_parts;
 mod keys;
@@ -266,6 +267,18 @@ pub(crate) enum MenuCommand {
     CopyText,
     /// The preview's text menu: select all of the text.
     SelectAllText,
+    /// Toggle a color tag on all menu targets.
+    ToggleTag(arke_catalog::store::TagId),
+    /// Open the "Create tag" modal and apply it to the menu targets.
+    NewTag,
+    /// Open the "Edit note" modal for the selected item.
+    EditNote,
+    /// Add all menu targets to an existing manual collection.
+    AddToCollection(arke_catalog::store::CollectionId),
+    /// Open the "New collection" modal seeded with the menu targets.
+    NewCollection,
+    /// Launch the BLAKE3 duplicate finder on the selected (or current) folder.
+    FindDuplicates,
 }
 
 /// An app listed under "Open with": one the user added in Settings › Context menu.

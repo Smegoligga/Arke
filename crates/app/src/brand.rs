@@ -5,7 +5,7 @@
 
 use std::sync::{Arc, LazyLock};
 
-use gpui::{AnyElement, Image, ImageFormat, IntoElement, ParentElement, Styled, div, img};
+use gpui::{AnyElement, Image, ImageFormat, IntoElement, Styled, img};
 
 use crate::theme;
 
@@ -18,14 +18,9 @@ fn png(bytes: &'static [u8]) -> Arc<Image> {
     Arc::new(Image::from_bytes(ImageFormat::Png, bytes.to_vec()))
 }
 
-/// Sidebar mark: 16 px, centered on the sidebar's icon column (the Home row and the tree icons
-/// below it), with a little more room before the back button than between the nav buttons.
-pub(crate) fn sidebar_mark() -> impl IntoElement {
-    div()
-        .flex_none()
-        .ml(theme::s_4())
-        .mr(theme::s_8())
-        .child(img(SMALL.clone()).size(theme::icon()))
+/// 16 px Arke mark PNG, for the logo menu trigger in the sidebar top row, rail, and title bar.
+pub(crate) fn mark_icon() -> impl IntoElement {
+    img(SMALL.clone()).size(theme::icon())
 }
 
 /// About page mark, shown next to the app name and version.

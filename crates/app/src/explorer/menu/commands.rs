@@ -330,6 +330,12 @@ impl Explorer {
                     }
                 }
             }
+            C::ToggleTag(_)
+            | C::NewTag
+            | C::EditNote
+            | C::AddToCollection(_)
+            | C::NewCollection
+            | C::FindDuplicates => self.run_catalog_command(command, targets, cx),
         }
         cx.notify();
     }

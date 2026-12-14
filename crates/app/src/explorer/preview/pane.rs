@@ -92,6 +92,10 @@ pub(crate) enum PreviewEvent {
     /// A right click on the previewed text, at `position` (window coordinates): the menu with
     /// Copy and Select all.
     TextMenu { position: Point<Pixels> },
+    /// Open the "New tag" dialog for `path`.
+    OpenTagDialog(PathBuf),
+    /// Open the "Edit note" dialog for `path`.
+    OpenNoteDialog(PathBuf),
 }
 
 /// The preview of one pane: the item on screen, its reads, scrolling, zoom and video. It redraws
@@ -134,7 +138,10 @@ impl PreviewPane {
             previewer: Previewer::new(),
             dates: std::cell::RefCell::default(),
             look_first: std::cell::RefCell::default(),
-            _redraw: crate::redraw::follow(crate::redraw::Stores::PREFS, cx),
+            _redraw: crate::redraw::follow(
+                crate::redraw::Stores::PREFS | crate::redraw::Stores::CATALOG,
+                cx,
+            ),
         }
     }
 
@@ -642,6 +649,8 @@ impl PreviewPane {
                         }
                     }))
             }))
+            .children(Self::palette_row(preview, label_w, subtle))
+            .children((!raised).then(|| Self::catalog_inspector_rows(preview, label_w, subtle, cx)))
             .into_any_element()
     }
 
@@ -676,25 +685,35 @@ impl PreviewPane {
             width,
             height,
             info,
+            design,
             ..
         } = &preview.body
-            && shows_pixel_size(&preview.path, &preview.entry)
         {
-            rows.push((
-                t!("preview.dimensions").to_string(),
-                format!("{width} × {height}"),
-            ));
-            if let Some(info) = info {
-                for (key, value) in [
-                    ("preview.taken", &info.taken),
-                    ("preview.camera", &info.camera),
-                    ("preview.lens", &info.lens),
-                    ("preview.exposure", &info.exposure),
-                ] {
-                    if let Some(value) = value {
-                        rows.push((t!(key).into_owned(), value.clone()));
+            if shows_pixel_size(&preview.path, &preview.entry) {
+                rows.push((
+                    t!("preview.dimensions").to_string(),
+                    format!("{width} × {height}"),
+                ));
+                if let Some(info) = info {
+                    for (key, value) in [
+                        ("preview.taken", &info.taken),
+                        ("preview.camera", &info.camera),
+                        ("preview.lens", &info.lens),
+                        ("preview.exposure", &info.exposure),
+                    ] {
+                        if let Some(value) = value {
+                            rows.push((t!(key).into_owned(), value.clone()));
+                        }
                     }
                 }
+            } else if let Some(psd) = design {
+                rows.push((
+                    t!("preview.dimensions").to_string(),
+                    format!("{} × {}", psd.width, psd.height),
+                ));
+            }
+            if let Some(psd) = design {
+                rows.push((t!("inspect.color_mode").to_string(), psd.summary()));
             }
         }
         // A video's or audio file's own details (#574), as File Explorer has them.
@@ -1679,6 +1698,7 @@ pub(super) fn detail_icon(key: &str) -> Option<crate::assets::Icon> {
         ("preview.pages", Icon::PageLine),
         ("preview.sheets", Icon::FtSheet),
         ("preview.slides", Icon::FtSlides),
+        ("inspect.color_mode", Icon::Accent),
     ];
     icons
         .into_iter()

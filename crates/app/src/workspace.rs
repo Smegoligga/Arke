@@ -28,6 +28,10 @@ use crate::settings::{SettingsStore, TabLayout};
 use crate::theme::{self, UiFont as _};
 
 mod arrange;
+mod brand_menu;
+mod catalog_modal;
+mod catalog_page;
+mod dedup_page;
 mod dialogs;
 mod drag_watch;
 mod edit_layout;
@@ -37,9 +41,11 @@ mod home_page;
 mod look;
 pub(crate) mod menuprefs;
 mod nav;
+mod offline_page;
 mod pages;
 mod palette_overlay;
 mod panes;
+mod picker_host;
 pub(crate) mod pindrop;
 mod place_rename;
 mod rail;
@@ -631,7 +637,8 @@ impl Workspace {
                 | Stores::WORKSPACES
                 | Stores::PREFS
                 | Stores::UPDATE
-                | Stores::ADMIN_PROGRAMS,
+                | Stores::ADMIN_PROGRAMS
+                | Stores::CATALOG,
             cx,
         );
         // Remember window position and size once moving or resizing settles.
@@ -803,85 +810,6 @@ impl Workspace {
     fn horizontal_tabs(cx: &App) -> bool {
         cx.try_global::<crate::settings::GlobalSettings>()
             .is_some_and(|g| g.0.read(cx).settings.tab_layout == TabLayout::Horizontal)
-    }
-
-    /// Active Open / Save picker session, if this window was opened for `arke_dialog.dll`.
-    pub(crate) fn picker(&self) -> Option<&Rc<crate::file_picker::PickSession>> {
-        self.picker.as_ref()
-    }
-
-    /// Whether this window is serving an external Open / Save dialog request.
-    pub(crate) const fn is_picker(&self) -> bool {
-        self.picker.is_some()
-    }
-
-    /// Whether tab actions (`Ctrl+T`, switching, reopening) are enabled in this window.
-    pub(super) fn tabs_allowed(&self, cx: &App) -> bool {
-        !self.is_picker()
-            || cx
-                .try_global::<crate::settings::GlobalSettings>()
-                .is_some_and(|g| g.0.read(cx).settings.dialog_show_tabs)
-    }
-
-    /// Whether split-pane / dual-pane actions are enabled in this window.
-    pub(super) fn split_allowed(&self, cx: &App) -> bool {
-        !self.is_picker()
-            || cx
-                .try_global::<crate::settings::GlobalSettings>()
-                .is_some_and(|g| g.0.read(cx).settings.dialog_full_toolbar)
-    }
-
-    /// Number of open tabs in this window.
-    pub(crate) const fn tab_count(&self) -> usize {
-        self.tabs.len()
-    }
-
-    /// Local folder paths currently displayed across all tabs in this window.
-    pub(crate) fn open_folder_paths(&self, cx: &App) -> Vec<PathBuf> {
-        self.tabs
-            .iter()
-            .filter_map(|tab| tab.view().read(cx).display_path().map(Path::to_path_buf))
-            .collect()
-    }
-
-    /// Attaches an Open / Save picker session to this window and configures every pane for it.
-    pub(crate) fn set_picker(
-        &mut self,
-        session: Rc<crate::file_picker::PickSession>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let filter = session.picker_filter();
-        let show_hidden = session.req.show_hidden;
-        let title = session.window_title();
-        self.picker = Some(session);
-        self.window_title.clone_from(&title);
-        window.set_window_title(&title);
-        for tab in &self.tabs {
-            for pane in &tab.panes {
-                pane.view.update(cx, |e, cx| {
-                    e.set_picker_mode(filter.clone(), show_hidden, cx);
-                });
-            }
-        }
-        if let Some(session) = self.picker.clone() {
-            crate::file_picker::sync_name(self, &session, cx);
-        }
-        cx.notify();
-    }
-
-    /// Updates the picker file-type filter across all panes of this window.
-    pub(crate) fn apply_picker_filter(
-        &self,
-        filter: crate::explorer::PickerFilter,
-        cx: &mut Context<Self>,
-    ) {
-        for tab in &self.tabs {
-            for pane in &tab.panes {
-                pane.view
-                    .update(cx, |e, cx| e.set_picker_filter(filter.clone(), cx));
-            }
-        }
     }
 }
 

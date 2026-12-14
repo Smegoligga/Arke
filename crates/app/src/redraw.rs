@@ -49,6 +49,9 @@ impl Stores {
     /// Whether programs run as administrator reach this Arke, for Settings (`machine_class`,
     /// #451).
     pub(crate) const ADMIN_PROGRAMS: Self = Self(1 << 13);
+    /// The user file catalog: color tags, per-file notes, collections, and offline volumes
+    /// (`CatalogStore`).
+    pub(crate) const CATALOG: Self = Self(1 << 14);
 
     const fn has(self, part: Self) -> bool {
         self.0 & part.0 == part.0
@@ -124,6 +127,10 @@ pub(crate) fn follow<V: 'static>(stores: Stores, cx: &mut Context<V>) -> Vec<Sub
     #[cfg(windows)]
     if stores.has(Stores::ADMIN_PROGRAMS) {
         watch.push(crate::platform::takeover::observe_admin_programs(cx));
+    }
+    if stores.has(Stores::CATALOG) {
+        let catalog = crate::catalog_store::CatalogStore::global(cx);
+        watch.push(cx.observe(&catalog, |_, _, cx| cx.notify()));
     }
     watch
 }

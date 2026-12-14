@@ -64,6 +64,32 @@ pub fn file_kind(entry: &Entry) -> FileKind {
     kind_for_extension(entry.extension())
 }
 
+/// Category of a file or folder given its display name (zero heap allocations).
+pub fn kind_for_name(name: &str, is_dir: bool) -> FileKind {
+    if is_dir {
+        return FileKind::Folder;
+    }
+    let ext = match name.rfind('.') {
+        Some(at) if at > 0 => &name[at + 1..],
+        _ => "",
+    };
+    let mut buf = [0u8; EXT_MAX];
+    kind_for_extension(ext_lowercase(ext, &mut buf))
+}
+
+/// Category of a path on disk (`FileKind::Folder` when `is_dir`, else by extension, zero heap
+/// allocations).
+pub fn kind_for_path(path: &Path, is_dir: bool) -> FileKind {
+    if is_dir {
+        return FileKind::Folder;
+    }
+    let Some(ext) = path.extension().and_then(std::ffi::OsStr::to_str) else {
+        return FileKind::Other;
+    };
+    let mut buf = [0u8; EXT_MAX];
+    kind_for_extension(ext_lowercase(ext, &mut buf))
+}
+
 /// Category for a lowercase extension without the dot.
 pub fn kind_for_extension(ext: &str) -> FileKind {
     match ext {
@@ -744,6 +770,12 @@ mod tests {
         assert_eq!(file_kind(&file(".gitignore", 1)), FileKind::Other);
         let dir = Entry::new("src.rs", EntryKind::Dir, 0, None, 0);
         assert_eq!(file_kind(&dir), FileKind::Folder);
+        assert_eq!(kind_for_name("Banner.PSD", false), FileKind::Image);
+        assert_eq!(kind_for_name("Banner.PSD", true), FileKind::Folder);
+        assert_eq!(
+            kind_for_path(Path::new("C:/work/Spec.PDF"), false),
+            FileKind::Pdf
+        );
     }
 
     #[test]

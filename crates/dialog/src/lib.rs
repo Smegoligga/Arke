@@ -65,6 +65,10 @@ pub(crate) fn log(line: &str) {
 }
 
 /// Whether `ARKE_WINDOWS_DIALOG` enables native Windows dialogs for this process and its children.
+#[cfg_attr(
+    all(not(windows), not(test)),
+    expect(dead_code, reason = "used by the Windows COM proxy and tests")
+)]
 pub(crate) fn env_bypass_enabled(val: Option<&str>) -> bool {
     val.map(str::trim).is_some_and(|v| {
         v.eq_ignore_ascii_case("1")
@@ -2282,17 +2286,17 @@ mod com {
             let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
             for save in [false, true] {
                 let unk = make(save).unwrap();
-                let froms: [IUnknown; 4] = [
+                let forms: [IUnknown; 4] = [
                     unk.clone(),
                     unk.cast::<IFileDialog>().unwrap().cast().unwrap(),
                     unk.cast::<IFileDialogCustomize>().unwrap().into(),
                     unk.cast::<IOleWindow>().unwrap().into(),
                 ];
-                for from in &froms {
+                for form in &forms {
                     for iid in REJECTED {
                         let mut ptr = std::ptr::null_mut();
                         // SAFETY: probes unsupported COM interfaces.
-                        let hr = unsafe { from.query(&raw const iid, &raw mut ptr) };
+                        let hr = unsafe { form.query(&raw const iid, &raw mut ptr) };
                         assert_eq!(hr, E_NOINTERFACE);
                         assert!(ptr.is_null());
                     }

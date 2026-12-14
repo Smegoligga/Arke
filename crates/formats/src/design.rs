@@ -12,6 +12,8 @@
 
 use std::io::{Read, Seek, SeekFrom};
 
+pub use crate::psd_info::{PsdInfo, psd_info};
+
 /// Largest image resource section read through ([`psd_thumbnail`]). Photoshop's is tens of
 /// kilobytes to a few megabytes (ICC profiles, XMP, paths); past this it isn't one.
 pub const MAX_RESOURCES: u64 = 64 * 1024 * 1024;

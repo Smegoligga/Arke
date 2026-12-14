@@ -54,6 +54,14 @@ pub(super) struct Pages {
     pub(super) welcome_tip: bool,
     /// The notice in the corner after an update that didn't open What's new by itself.
     pub(super) updated_notice: Option<super::whats_new_page::UpdatedNotice>,
+    /// Active Tag / Collection / Smart Folder browser page.
+    pub(super) catalog: Option<super::catalog_page::CatalogPage>,
+    /// Active BLAKE3 Duplicate Finder page.
+    pub(super) dedup: Option<super::dedup_page::DedupPage>,
+    /// Active Offline Drive browser page.
+    pub(super) offline: Option<super::offline_page::OfflinePage>,
+    /// Active modal dialog for creating a tag/collection/smart folder or editing a note.
+    pub(super) catalog_modal: Option<super::catalog_modal::CatalogModal>,
     /// The tab a page tab is being opened from, until the page takes it as its opener.
     opener: Option<EntityId>,
 }
@@ -66,6 +74,9 @@ pub(super) enum PageKind {
     Home,
     WhatsNew,
     Welcome,
+    Catalog,
+    Dedup,
+    Offline,
 }
 
 impl PageKind {
@@ -76,6 +87,9 @@ impl PageKind {
             Self::Home => rust_i18n::t!("home.title"),
             Self::WhatsNew => rust_i18n::t!("whats_new.title"),
             Self::Welcome => rust_i18n::t!("onboarding.welcome"),
+            Self::Catalog => rust_i18n::t!("catalog.collections"),
+            Self::Dedup => rust_i18n::t!("dedup.title"),
+            Self::Offline => rust_i18n::t!("offline.drives"),
         };
         title.into_owned()
     }
@@ -87,6 +101,9 @@ impl PageKind {
             Self::Home => Icon::KfHome,
             Self::WhatsNew => Icon::Bolt,
             Self::Welcome => Icon::Explorer,
+            Self::Catalog => Icon::Accent,
+            Self::Dedup => Icon::Copy,
+            Self::Offline => Icon::Drive,
         }
     }
 }
@@ -110,11 +127,26 @@ impl Pages {
         if self.welcome.as_ref().is_some_and(|p| owns(&p.owner)) {
             return Some(PageKind::Welcome);
         }
+        if self.catalog.as_ref().is_some_and(|p| owns(&p.owner)) {
+            return Some(PageKind::Catalog);
+        }
+        if self.dedup.as_ref().is_some_and(|p| owns(&p.owner)) {
+            return Some(PageKind::Dedup);
+        }
+        if self.offline.as_ref().is_some_and(|p| owns(&p.owner)) {
+            return Some(PageKind::Offline);
+        }
         None
     }
 
     /// The title and icon of the page the list view `view` shows, if one is open there.
     fn title_of(&self, view: EntityId) -> Option<(String, Icon)> {
+        if let Some(p) = self.catalog.as_ref().filter(|p| p.owner.view == view) {
+            return Some((p.title.clone(), PageKind::Catalog.icon()));
+        }
+        if let Some(p) = self.offline.as_ref().filter(|p| p.owner.view == view) {
+            return Some((p.title.clone(), PageKind::Offline.icon()));
+        }
         self.kind_of(view).map(|kind| (kind.title(), kind.icon()))
     }
 
@@ -137,6 +169,15 @@ impl Pages {
         if self.welcome.as_ref().is_some_and(|p| p.owner.view == view) {
             self.welcome = None;
         }
+        if self.catalog.as_ref().is_some_and(|p| p.owner.view == view) {
+            self.catalog = None;
+        }
+        if self.dedup.as_ref().is_some_and(|p| p.owner.view == view) {
+            self.dedup = None;
+        }
+        if self.offline.as_ref().is_some_and(|p| p.owner.view == view) {
+            self.offline = None;
+        }
     }
 
     /// The pages `view` owns stay open over `path`, the folder it was moved to. Returns whether
@@ -148,6 +189,9 @@ impl Pages {
             self.recycle.as_mut().map(|p| &mut p.owner),
             self.whats_new.as_mut().map(|p| &mut p.owner),
             self.welcome.as_mut().map(|p| &mut p.owner),
+            self.catalog.as_mut().map(|p| &mut p.owner),
+            self.dedup.as_mut().map(|p| &mut p.owner),
+            self.offline.as_mut().map(|p| &mut p.owner),
         ];
         let mut covered = false;
         for owner in homes.chain(owners.into_iter().flatten()) {
@@ -334,6 +378,12 @@ impl Workspace {
             self.pages.whats_new.take().map(|p| p.owner)
         } else if self.welcome_open() {
             self.pages.welcome.take().map(|p| p.owner)
+        } else if self.catalog_open() {
+            self.pages.catalog.take().map(|p| p.owner)
+        } else if self.dedup_open() {
+            self.pages.dedup.take().map(|p| p.owner)
+        } else if self.offline_open() {
+            self.pages.offline.take().map(|p| p.owner)
         } else {
             None
         }
@@ -346,6 +396,9 @@ impl Workspace {
             || self.recycle_open()
             || self.whats_new_open()
             || self.welcome_open()
+            || self.catalog_open()
+            || self.dedup_open()
+            || self.offline_open()
     }
 
     /// Whether the page is visible, i.e. the active tab owns it.
@@ -392,6 +445,15 @@ impl Workspace {
         }
         if self.welcome_open() {
             return self.welcome_focus(cx);
+        }
+        if self.catalog_open() {
+            return self.catalog_focus(cx);
+        }
+        if self.dedup_open() {
+            return self.dedup_focus(cx);
+        }
+        if self.offline_open() {
+            return self.offline_focus(cx);
         }
         None
     }
@@ -446,14 +508,23 @@ impl Workspace {
                 PageKind::Home => self.open_home_fresh(true, true, window, cx),
                 PageKind::Settings => self.open_settings(&super::OpenSettings, window, cx),
                 PageKind::Recycle => self.open_recycle(true, window, cx),
-                PageKind::WhatsNew | PageKind::Welcome => {}
+                PageKind::WhatsNew
+                | PageKind::Welcome
+                | PageKind::Catalog
+                | PageKind::Dedup
+                | PageKind::Offline => {}
             }
             return;
         }
         let existing = match kind {
             PageKind::Settings => self.pages.settings.as_ref().map(|p| &p.owner),
             PageKind::Recycle => self.pages.recycle.as_ref().map(|p| &p.owner),
-            PageKind::Home | PageKind::WhatsNew | PageKind::Welcome => None,
+            PageKind::Home
+            | PageKind::WhatsNew
+            | PageKind::Welcome
+            | PageKind::Catalog
+            | PageKind::Dedup
+            | PageKind::Offline => None,
         };
         if let Some(ix) = existing.and_then(|owner| self.tab_of(owner)) {
             self.flash_tab(ix, cx);
@@ -466,7 +537,11 @@ impl Workspace {
             PageKind::Home => self.open_home_fresh(true, true, window, cx),
             PageKind::Settings => self.open_settings(&super::OpenSettings, window, cx),
             PageKind::Recycle => self.open_recycle(true, window, cx),
-            PageKind::WhatsNew | PageKind::Welcome => return,
+            PageKind::WhatsNew
+            | PageKind::Welcome
+            | PageKind::Catalog
+            | PageKind::Dedup
+            | PageKind::Offline => return,
         }
         // The page took the tab it opened as the active one: the tab that was shown comes back.
         if let Some(ix) = self.tabs.iter().position(|t| t.id == back) {
@@ -541,6 +616,9 @@ impl Workspace {
                     || self.recycle_open()
                     || self.whats_new_open()
                     || self.welcome_open()
+                    || self.catalog_open()
+                    || self.dedup_open()
+                    || self.offline_open()
             })
             .map(|(title, _)| title);
         if let Some(page) = page {

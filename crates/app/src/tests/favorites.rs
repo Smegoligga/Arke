@@ -1317,7 +1317,7 @@ fn favorite_icons_are_asked_for_at_the_window_scale_on_a_page(cx: &mut TestAppCo
         ws.update(cx, |ws, cx| ws.sidebar().read(cx).favorite_icon_px(size))
     };
     assert_eq!(asked(cx), wanted, "on a folder");
-    for selector in ["open-home", "open-settings"] {
+    for selector in ["open-home", "brand-menu"] {
         // Ctrl+middle click: the page opens in a new tab, which is shown.
         cx.run_until_parked();
         let at = bounds(cx, selector).center();

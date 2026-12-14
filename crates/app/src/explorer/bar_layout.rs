@@ -105,7 +105,13 @@ impl Explorer {
     /// click is the history (Back, Forward) or the group's menu, as in the sidebar.
     pub(super) fn render_pane_nav(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let editing = marks::on();
-        let drawn = self.display.bar.nav_drawn(editing);
+        let drawn: Vec<Item> = self
+            .display
+            .bar
+            .nav_drawn(editing)
+            .into_iter()
+            .filter(|item| editing || *item != Item::EditLayout)
+            .collect();
         if drawn.is_empty() {
             return None;
         }

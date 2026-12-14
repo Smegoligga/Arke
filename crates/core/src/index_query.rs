@@ -154,6 +154,10 @@ pub struct Query {
     pub types: Vec<TypeFilter>,
     /// Text to find inside files (`content:`); may be empty while still being typed.
     pub content: Option<String>,
+    /// Tag names from `tag:` (every term must match an attached tag).
+    pub tags: Vec<String>,
+    /// Text to find inside per-file user notes (`note:`).
+    pub note: Option<String>,
     /// How the name text matches (not part of the typed text; [`Self::parse`] gives
     /// [`NameMatch::Any`]).
     pub names: NameMatch,
@@ -194,14 +198,25 @@ impl Query {
         q
     }
 
-    /// Whether any filter (extension, size, date, kind, type) is set. Content search
+    /// Whether any filter (extension, size, date, kind, type, tag, note) is set. Content search
     /// (`content:`) is not one of them; see [`Self::content_needle`].
-    pub const fn has_filters(&self) -> bool {
+    pub fn has_filters(&self) -> bool {
         !self.ext.is_empty()
             || self.size.is_some()
             || self.modified.is_some()
             || self.kind.is_some()
             || !self.types.is_empty()
+            || self.has_catalog_filters()
+    }
+
+    /// Text to search for inside per-file user notes: `note:` with something after it.
+    pub fn note_needle(&self) -> Option<&str> {
+        self.note.as_deref().filter(|n| !n.trim().is_empty())
+    }
+
+    /// Whether a catalog metadata filter (`tag:` or `note:`) is present.
+    pub fn has_catalog_filters(&self) -> bool {
+        !self.tags.is_empty() || self.note_needle().is_some()
     }
 
     /// Text to search for inside files: `content:` with something after it.
@@ -221,6 +236,8 @@ impl Query {
             && self.modified == other.modified
             && self.kind == other.kind
             && self.types == other.types
+            && self.tags == other.tags
+            && self.note_needle() == other.note_needle()
             && self.content_needle() == other.content_needle()
     }
 
@@ -320,6 +337,25 @@ impl Query {
                 self.content = Some(value.replace('"', ""));
                 true
             }
+            "tag" | "tags" if !value.is_empty() => {
+                let clean = value.replace('"', "");
+                let added: Vec<String> = clean
+                    .split([';', ','])
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(ToOwned::to_owned)
+                    .collect();
+                if added.is_empty() {
+                    false
+                } else {
+                    self.tags.extend(added);
+                    true
+                }
+            }
+            "note" | "notes" => {
+                self.note = Some(value.replace('"', ""));
+                true
+            }
             _ => false,
         }
     }
@@ -366,7 +402,7 @@ pub enum Facet {
 /// The facet of one term, `None` for name text (anything not recognized as a filter).
 fn facet_of(token: &str) -> Option<Facet> {
     let mut q = Query::default();
-    if !q.apply_filter(token, Clock::default()) {
+    if !q.apply_filter(token, Clock::default()) || q.has_catalog_filters() {
         return None;
     }
     Some(if q.size.is_some() {
@@ -1122,5 +1158,23 @@ mod tests {
         // The parsed name text: filters aren't part of it.
         assert!(!has_similar(&Query::parse("ext:pdf dm:today", tw()).text));
         assert_eq!(Query::parse("report", tw()).names, NameMatch::Any);
+    }
+
+    #[test]
+    fn catalog_tag_and_note_terms_parse_and_survive_facet_edits() {
+        let q = Query::parse(r#"tag:urgent tag:"Client A" note:"print ready" logo"#, tw());
+        assert_eq!(q.text, "logo");
+        assert_eq!(q.tags, vec!["urgent", "Client A"]);
+        assert_eq!(q.note_needle(), Some("print ready"));
+        assert!(q.has_catalog_filters());
+        assert!(!q.is_empty());
+
+        // Facet chips must never strip `tag:` or `note:` tokens.
+        let edited = set_facet(
+            "tag:urgent note:cmyk type:image",
+            Facet::Type,
+            Some("ext:psd"),
+        );
+        assert_eq!(edited, "tag:urgent note:cmyk ext:psd");
     }
 }

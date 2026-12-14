@@ -431,6 +431,7 @@ impl Explorer {
             Box::new(cx.listener(move |this, _: &gpui::MouseDownEvent, _, _| {
                 this.on_name_pressed(ix);
             }));
+        let catalog_badges = self.catalog_badges_for(entry, cx);
         div()
             .flex_1()
             .min_w_0()
@@ -445,6 +446,7 @@ impl Explorer {
                 Some(press),
                 rename_box_h(self.row_height()),
             ))
+            .children(catalog_badges)
             .children(super::super::compare::compare_badge(
                 self.compare_mark(&entry.name),
             ))
@@ -699,35 +701,46 @@ impl Explorer {
         rename_input: Option<(Entity<TextInput>, Option<NameError>)>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        match rename_input {
-            Some(rename) => name_cell(
+        if let Some(rename) = rename_input {
+            name_cell(
                 entry,
                 Some(rename),
                 SharedString::default(),
                 false,
                 None,
                 theme::s_24(),
-            ),
-            None => div()
-                .debug_selector({
-                    let name = Arc::clone(&entry.name);
-                    move || format!("name:{name}")
-                })
+            )
+        } else {
+            let badges = self.catalog_badges_for(entry, cx);
+            div()
                 .w_full()
-                .text_center()
-                .line_clamp(2)
-                // Two lines can't fit (long name with no break points): ellipsize the second line
-                // rather than clipping the sides.
-                .text_ellipsis()
-                .text_size(theme::fs_12())
-                .child(self.shown_name_of(entry))
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(move |this, _: &gpui::MouseDownEvent, _, _| {
-                        this.on_name_pressed(ix);
-                    }),
+                .flex()
+                .flex_col()
+                .items_center()
+                .gap(theme::s_2())
+                .child(
+                    div()
+                        .debug_selector({
+                            let name = Arc::clone(&entry.name);
+                            move || format!("name:{name}")
+                        })
+                        .w_full()
+                        .text_center()
+                        .line_clamp(2)
+                        // Two lines can't fit (long name with no break points): ellipsize the
+                        // second line rather than clipping the sides.
+                        .text_ellipsis()
+                        .text_size(theme::fs_12())
+                        .child(self.shown_name_of(entry))
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(move |this, _: &gpui::MouseDownEvent, _, _| {
+                                this.on_name_pressed(ix);
+                            }),
+                        ),
                 )
-                .into_any_element(),
+                .children(badges)
+                .into_any_element()
         }
     }
 

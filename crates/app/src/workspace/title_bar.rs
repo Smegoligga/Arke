@@ -267,38 +267,21 @@ impl Workspace {
     }
 
     /// The start of the title row while the sidebar's column isn't drawn (`theme::sidebar_gone`,
-    /// every section hidden with the tabs on top): the Arke mark and Settings, which its top row
-    /// and its foot had.
+    /// every section hidden with the tabs on top): the Arke logo menu (Edit layout & Settings).
     pub(super) fn window_lead(cx: &mut Context<Self>) -> AnyElement {
-        Self::window_lead_of(cx.entity().downgrade())
+        Self::window_lead_of(cx.entity().downgrade(), cx)
     }
 
     /// [`Self::window_lead`] for a view of the window other than the workspace (Settings).
-    pub(super) fn window_lead_of(ws: gpui::WeakEntity<Self>) -> AnyElement {
+    pub(super) fn window_lead_of(ws: gpui::WeakEntity<Self>, cx: &App) -> AnyElement {
         div()
             .debug_selector(|| "window-lead".to_owned())
             .flex()
             .flex_none()
             .items_center()
-            .gap(theme::s_4())
             // After the window's gap before the paper (`theme::sidebar_width`).
             .pl(theme::s_8())
-            .child(crate::brand::sidebar_mark())
-            .child(
-                crate::components::IconButton::new(
-                    "title-settings",
-                    Icon::Settings,
-                    t!("settings.title"),
-                )
-                .into_div()
-                .aria_keyshortcuts("Ctrl+,")
-                .tooltip_below(t!("settings.title").into_owned())
-                .on_click(move |_: &ClickEvent, window, cx| {
-                    let _ = ws.update(cx, |this, cx| {
-                        this.open_settings(&super::OpenSettings, window, cx);
-                    });
-                }),
-            )
+            .child(Self::brand_menu_trigger("title-brand-menu", ws, cx))
             .into_any_element()
     }
 

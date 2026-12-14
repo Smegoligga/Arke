@@ -347,6 +347,7 @@ impl Render for Workspace {
             .children(update_page::update_notice(cx))
             .children(self.render_updated_notice(cx))
             .children(self.render_recycle_ask())
+            .children(self.render_catalog_modal(window, cx))
             .children(crate::file_picker::render_overwrite_dialog(self, window, cx))
             .children(self.dialogs.net())
             .children(self.dialogs.archive_password())
@@ -450,6 +451,12 @@ impl Workspace {
                             page
                         } else if let Some(page) = self.render_welcome_page(window, cx) {
                             page
+                        } else if let Some(page) = self.render_catalog_page() {
+                            page
+                        } else if let Some(page) = self.render_dedup_page() {
+                            page
+                        } else if let Some(page) = self.render_offline_page() {
+                            page
                         } else {
                             self.hand_start_clock(start_clock, cx);
                             self.render_panes(window, cx)
@@ -509,62 +516,6 @@ impl Workspace {
             .child(left)
             .child(content)
             .when(!gone, |d| d.children(self.render_sidebar_edge(cx)))
-            .into_any_element()
-    }
-
-    /// Dedicated Dialog layout for Open / Save picker windows: full-width Dialog header on top,
-    /// optional clean navigation sidebar + file list in the middle, and full-width Dialog footer
-    /// at the bottom.
-    fn render_picker_body(
-        &self,
-        start_clock: crate::explorer::StartClock,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let show_sidebar = crate::settings::SettingsStore::global(cx)
-            .read(cx)
-            .settings
-            .dialog_show_sidebar;
-        let header = crate::file_picker::render_header(self, window, cx);
-        let footer = crate::file_picker::render_bar(self, window, cx);
-        self.hand_start_clock(start_clock, cx);
-        let panes = self.render_panes(window, cx);
-        let left = show_sidebar.then(|| {
-            div()
-                .id("sidebar-column")
-                .debug_selector(|| "sidebar-column".to_owned())
-                .w(theme::sidebar_full_width())
-                .flex_none()
-                .h_full()
-                .relative()
-                .flex()
-                .flex_col()
-                .child(self.sidebar.clone())
-        });
-        let middle = div()
-            .relative()
-            .flex()
-            .flex_1()
-            .min_h_0()
-            .children(left)
-            .child(
-                div()
-                    .flex()
-                    .flex_1()
-                    .min_w_0()
-                    .min_h_0()
-                    .when(!show_sidebar, |d| d.pl(theme::paper_gap()))
-                    .child(panes),
-            );
-        div()
-            .relative()
-            .flex()
-            .flex_col()
-            .flex_1()
-            .min_h_0()
-            .children(header)
-            .child(middle)
-            .children(footer)
             .into_any_element()
     }
 

@@ -27,6 +27,7 @@ use crate::a11y::A11yExt as _;
 use crate::theme::{self, UiFont as _};
 
 pub(super) mod buttons;
+mod catalog_badges;
 pub(super) mod cells;
 mod context_bar;
 pub(super) mod list;

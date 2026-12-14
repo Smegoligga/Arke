@@ -93,9 +93,13 @@ impl Workspace {
         self.menu = None;
         match action {
             SidebarAction::ShelfToHere { .. }
+            | SidebarAction::ShelfToCollection
             | SidebarAction::ShelfClear
             | SidebarAction::ShelfRemove(_)
             | SidebarAction::ShelfReveal(_) => self.run_shelf_action(&action, window, cx),
+            SidebarAction::SaveOfflineSnapshot(path) => {
+                self.capture_offline_snapshot(path, cx);
+            }
             SidebarAction::OpenRecycleInNewTab => self.open_recycle(true, window, cx),
             SidebarAction::EmptyRecycleBin => {
                 self.ask_recycle_whole(crate::recycle_bin::Job::Purge, window, cx);
@@ -302,7 +306,11 @@ impl Workspace {
             }
             SidebarAction::WindowClose => window.remove_window(),
             SidebarAction::OpenSettings => {
-                self.open_settings(&super::super::OpenSettings, window, cx);
+                if self.settings_open() {
+                    self.close_settings(&super::super::settings_panel::CloseSettings, window, cx);
+                } else {
+                    self.open_settings(&super::super::OpenSettings, window, cx);
+                }
             }
         }
         cx.notify();

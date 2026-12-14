@@ -656,6 +656,22 @@ const NOT_SURFACES: &[(&str, &str)] = &[
         "dialog-role:properties/view.rs",
         "the Properties window, a window of its own:          properties_window::a_screen_reader_is_in_the_properties_from_the_start",
     ),
+    (
+        "dialog:picker-overwrite",
+        "overwrite prompt inside an active --pick Save file picker window, not opened from the main workspace fixture",
+    ),
+    (
+        "dialog:catalog-new-tag",
+        "catalog tag picker / create modal with interactive tag pills and color swatches, handles Enter/Esc directly",
+    ),
+    (
+        "dialog:catalog-edit-note",
+        "catalog note editor modal driven by a focused TextInput with Enter to save and Esc to dismiss",
+    ),
+    (
+        "dialog:catalog-new-smart",
+        "catalog smart folder modal driven by focused TextInputs with preset buttons, Enter to create and Esc to dismiss",
+    ),
 ];
 
 fn surface(name: &str) -> &'static Surface {

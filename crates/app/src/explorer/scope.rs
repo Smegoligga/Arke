@@ -214,7 +214,7 @@ pub(super) fn panel_heading(
 }
 
 /// Max "this PC" results (top matches by score).
-const MAX_COMPUTER_HITS: usize = 1_000;
+pub(super) const MAX_COMPUTER_HITS: usize = 1_000;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -295,8 +295,8 @@ fn to_results(found: Found, generation: arke_core::service::Gen) -> SearchResult
 /// task waiting for it, the index size at the last query and the watch on the index. Only this
 /// module reads or changes it; others cancel the query in flight.
 pub(super) struct PcQuery {
-    serial: u64,
-    task: Option<gpui::Task<()>>,
+    pub(super) serial: u64,
+    pub(super) task: Option<gpui::Task<()>>,
     count: Option<usize>,
     watch: Option<gpui::Subscription>,
 }
@@ -698,6 +698,13 @@ impl Explorer {
         let serial = self.pc_query.serial;
         // The index has names only: `content:` is left out (the result area says so).
         let query = iq::without_content(&self.query).trim().to_string();
+        let parsed = iq::Query::parse(&query, crate::platform::sys::clock());
+        if parsed.has_catalog_filters() {
+            self.run_catalog_global(serial, parsed, cx);
+            return;
+        }
+        let offline_rx =
+            super::catalog_scope::spawn_offline_search(&self.places, &query, &parsed, cx);
         let search = GlobalSearch::global(cx).and_then(|g| {
             let g = g.read(cx);
             self.pc_query.count = g.total_count();
@@ -708,22 +715,34 @@ impl Explorer {
                 g.search(query.clone(), MAX_COMPUTER_HITS, self.similar_opened(), cx)
             }
         });
-        let Some(search) = search else {
+        if search.is_none() && offline_rx.is_none() {
             self.pc_query.task = None;
             self.search.results = None;
             self.search.cursor = None;
             self.reset_search_pick();
             cx.notify();
             return;
-        };
+        }
+        let generation = self.search.service.current_gen();
         self.pc_query.task = Some(cx.spawn(async move |this, cx| {
-            let found = search.await;
+            let found = match search {
+                Some(fut) => Some(fut.await),
+                None => None,
+            };
+            let offline_hits = match offline_rx {
+                Some(rx) => rx.recv_async().await.unwrap_or_default(),
+                None => Vec::new(),
+            };
             let _ = this.update(cx, |this, cx| {
                 if this.pc_query.serial != serial || this.active_scope() != Scope::Computer {
                     return;
                 }
-                let results =
-                    this.without_gone(to_results(found, this.search.service.current_gen()));
+                let mut results = found.map_or_else(
+                    || super::catalog_scope::empty_search_results(generation),
+                    |f| to_results(f, generation),
+                );
+                super::catalog_scope::append_offline_hits(&mut results, offline_hits);
+                let results = this.without_gone(results);
                 let results = this.arrange_results(results);
                 this.show_search_results(results);
                 cx.notify();
@@ -801,7 +820,10 @@ impl Explorer {
     /// Placeholder for "this PC" when there's nothing to list yet (off, no text, still indexing);
     /// `None` once there are results.
     pub(super) fn computer_placeholder(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if !Self::computer_enabled(cx) {
+        if !Self::computer_enabled(cx)
+            && self.search.results.is_none()
+            && !iq::Query::parse(&self.query, crate::platform::sys::clock()).has_catalog_filters()
+        {
             return Some(Self::computer_off_state(cx));
         }
         if iq::has_content_term(&self.query) {

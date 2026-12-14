@@ -365,10 +365,9 @@ const STAYS_LOCAL: &[&str] = &[
     "properties/cards.rs security_card",
     "properties/cards.rs space_card",
     "properties/cards.rs space_card_counting",
-    // Navigation rows at the sidebar's foot (Home, Settings): a sidebar row's look, with the
-    // current place's selection.
+    // Navigation row at the sidebar's top (Home): a sidebar row's look, with the current place's
+    // selection.
     "workspace/home_page.rs render_home_button",
-    "workspace/settings_panel.rs render_settings_button",
     // The collapsed sidebar's rail: square buttons the rail's width, named on hover.
     "workspace/rail.rs rail_button",
     "workspace/rail.rs sidebar_toggle",
@@ -1291,6 +1290,10 @@ const NOT_DRAWN: &[(&str, &str)] = &[
         "explorer/top_bar.rs PathBoxSlot",
         "where a folder's path box was drawn, noted as it is drawn; a page reads it while it \
          shows instead of the folder, which isn't drawn then, so it doesn't change meanwhile",
+    ),
+    (
+        "catalog_store.rs GlobalCatalog",
+        "holds the CatalogStore entity, which views follow",
     ),
     (
         "commands.rs Applied",

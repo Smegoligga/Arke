@@ -1654,6 +1654,35 @@ pub fn usage_fill(used: f32) -> Rgba {
 pub fn danger_surface() -> Rgba {
     p().danger_surface
 }
+
+/// Solid semantic dot/badge color for a catalog tag or collection color key
+/// (`"red"`, `"orange"`, `"amber"`, `"green"`, `"teal"`, `"blue"`, `"purple"`, `"gray"`).
+pub fn tag_dot(key: &str) -> Rgba {
+    let dark = is_dark();
+    match key {
+        "red" => hex(if dark { 0xef5350 } else { 0xd32f2f }),
+        "orange" => hex(if dark { 0xfb923c } else { 0xea580c }),
+        "amber" => hex(if dark { 0xfbbf24 } else { 0xd97706 }),
+        "green" => hex(if dark { 0x4ade80 } else { 0x16a34a }),
+        "teal" => hex(if dark { 0x2dd4bf } else { 0x0d9488 }),
+        "purple" => hex(if dark { 0xc084fc } else { 0x9333ea }),
+        "gray" => hex(if dark { 0x9ca3af } else { 0x6b7280 }),
+        _ => hex(if dark { 0x60a5fa } else { 0x2563eb }),
+    }
+}
+
+/// Translucent pill wash matching [`tag_dot`], legible behind `text()` in both light and dark
+/// themes.
+pub fn tag_wash(key: &str) -> Rgba {
+    alpha(tag_dot(key), if is_dark() { 0.20 } else { 0.14 })
+}
+
+/// Converts an extracted image palette RGB swatch into a theme `Rgba` without exposing raw color
+/// constructors outside `theme.rs`.
+pub fn rgb_swatch([r, g, b]: [u8; 3]) -> Rgba {
+    let packed = (u32::from(r) << 16) | (u32::from(g) << 8) | u32::from(b);
+    hex(packed)
+}
 /// The UAC shield's colors (`components::uac_shield`): Windows' own, the same in every theme
 /// and accent, so the shield reads as the system's mark. Its light edge keeps it apart from an
 /// accent fill.

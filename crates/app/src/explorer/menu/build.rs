@@ -254,6 +254,10 @@ impl Explorer {
 
     /// The menu for the selected items (or the folder background), with its Windows menu and
     /// pinned commands' sources asked for.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "keeps upstream context-menu builder intact while hooking catalog items"
+    )]
     fn make_context_menu(
         &mut self,
         position: Point<Pixels>,
@@ -311,6 +315,13 @@ impl Explorer {
         if let Some(kept) = cloud {
             add_cloud_items(&mut entries, kept);
         }
+        super::catalog::add_catalog_items(
+            &mut entries,
+            &targets,
+            self.current_path(),
+            self.picker_mode.is_active(),
+            cx,
+        );
         // The order dragged to in Settings › Context menu (#263); the built-in one as built.
         if let Some(ranks) = order {
             entries =

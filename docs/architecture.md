@@ -17,6 +17,7 @@ it that way. [CONTRIBUTING.md](../CONTRIBUTING.md) has the ground rules for the 
 | `arke-indexd` | The optional search service (Windows: the NTFS MFT and USN journal; Linux: fanotify and a journal of its own) | core |
 | `arke-video` | What Arke and its video host share: the protocol, the host's loop, and on Linux the frames' shared memory and the socket that hands it over | nothing of Arke |
 | `arke-dialog` | Open / Save file dialog wire protocol and Windows per-user COM proxy DLL (`arke_dialog.dll`) | nothing of Arke |
+| `arke-catalog` | Pure-Rust user catalog: color tags, file notes, manual & smart collections, color palette extraction, 3-stage BLAKE3 duplicate finder, and offline drive snapshots | core |
 | `arke-app` | The app: windows, tabs, panes, settings, and the glue to the platform layer | all of the above |
 | `arke-video-host` | `arke-video-host`, Linux's video host: plays Quick Look's videos with GStreamer, and reads videos' details and thumbnails where the desktop has no tool for them | video |
 

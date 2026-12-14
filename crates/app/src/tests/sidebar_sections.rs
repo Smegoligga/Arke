@@ -901,11 +901,14 @@ fn home_and_settings_line_up_with_the_headings_and_tabs(cx: &mut TestAppContext)
     let (_ws, cx) = window(cx);
     change(cx, |st| st.pinned = vec![p("c")]);
     refresh(cx);
+    assert!(drawn(cx, "brand-menu"), "logo menu trigger is drawn");
     let edge = bounds(cx, "pin-list-label").left();
     for id in [
         "open-home",
-        "open-settings",
         "this-pc-header",
+        "catalog-tags-header",
+        "catalog-cols-header",
+        "sidebar-dedup",
         "tabs-header",
         "tab-0",
     ] {

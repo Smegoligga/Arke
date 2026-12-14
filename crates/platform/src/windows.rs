@@ -20,6 +20,7 @@ pub(crate) mod fast_move;
 pub mod fast_recycle;
 pub mod fileops;
 pub mod folder_visit;
+pub mod fs_meta;
 pub mod hotkey;
 pub mod http;
 pub mod icons;

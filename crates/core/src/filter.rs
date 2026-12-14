@@ -11,7 +11,7 @@ use nucleo::Utf32Str;
 use nucleo::pattern::{AtomKind, CaseMatching, Normalization, Pattern};
 
 use crate::entry::Entry;
-use crate::index_query::Query;
+use crate::index_query::{NameMatch, Query, exact_text, fuzzy_text};
 
 /// Matching entries in input order. `None` for a blank query, meaning "no filter".
 pub fn filter_entries(entries: &[Entry], query: &str) -> Option<Vec<Entry>> {
@@ -60,6 +60,87 @@ pub fn filter_by_query(entries: &[Entry], query: &Query) -> Option<Vec<Entry>> {
             .cloned()
             .collect(),
     )
+}
+
+/// Reusable text matcher for [`Query::text`] supporting Arke's full search syntax (`^prefix`,
+/// `suffix$`, `!exclude`, `'exact`, pinyin, and `folder\name` path qualifiers).
+///
+/// Shared across offline snapshot search, smart folders, and catalog whole-PC search so every
+/// surface obeys the same matching rules as the native index.
+pub struct QueryMatcher {
+    name: Option<Pattern>,
+    dir: Option<Pattern>,
+    name_matcher: Matcher,
+    dir_matcher: Matcher,
+    buf: Vec<char>,
+}
+
+impl QueryMatcher {
+    /// Builds a matcher for `query.text` respecting `query.names` (`Exact` vs fuzzy).
+    #[must_use]
+    pub fn from_query(query: &Query) -> Self {
+        let trimmed = query.text.trim();
+        let (dir_part, name_part) = match trimmed.rfind(['\\', '/']) {
+            Some(at) => (Some(&trimmed[..at]), &trimmed[at + 1..]),
+            None => (None, trimmed),
+        };
+        let make = |part: &str, for_name: bool| -> Option<Pattern> {
+            let cleaned;
+            let part = if for_name {
+                part.trim()
+            } else {
+                // Treat both `/` and `\` as folder-segment separators rather than nucleo escapes
+                // so `Clients\KNC\logo` matches both `Clients/KNC/Logo.psd` and `C:\Clients\KNC`.
+                cleaned = part.replace(['\\', '/'], " ");
+                cleaned.trim()
+            };
+            if part.is_empty() {
+                return None;
+            }
+            let text = match query.names {
+                NameMatch::Exact => exact_text(part),
+                NameMatch::Any | NameMatch::Similar if for_name => fuzzy_text(part),
+                NameMatch::Any | NameMatch::Similar => part.to_owned(),
+            };
+            Some(Pattern::parse(
+                &text,
+                CaseMatching::Ignore,
+                Normalization::Smart,
+            ))
+        };
+        Self {
+            name: make(name_part, true),
+            dir: dir_part.and_then(|d| make(d, false)),
+            name_matcher: Matcher::default(),
+            dir_matcher: Matcher::new(nucleo::Config::DEFAULT.match_paths()),
+            buf: Vec::new(),
+        }
+    }
+
+    /// Whether the query has no text constraint at all.
+    #[must_use]
+    pub const fn is_empty(&self) -> bool {
+        self.name.is_none() && self.dir.is_none()
+    }
+
+    /// Returns whether an item with base `name` and full/relative path `full_path` matches.
+    pub fn matches(&mut self, name: &str, full_path: &str) -> bool {
+        if let Some(dir_pat) = &self.dir {
+            let parent = full_path
+                .rfind(['\\', '/'])
+                .map_or("", |at| &full_path[..at]);
+            if dir_pat
+                .score(Utf32Str::new(parent, &mut self.buf), &mut self.dir_matcher)
+                .is_none()
+            {
+                return false;
+            }
+        }
+        let Some(name_pat) = &self.name else {
+            return true;
+        };
+        name_matches(name_pat, name, &mut self.name_matcher, &mut self.buf)
+    }
 }
 
 /// Whether an entry passes the query's filters (not the name text).
@@ -429,5 +510,20 @@ mod tests {
             names(&filter_by_query(&list, &q).unwrap()),
             ["heronite#2.0.0#abcdef.zip"]
         );
+    }
+
+    #[test]
+    fn query_matcher_supports_prefix_suffix_exclude_and_path() {
+        use crate::index_query::Clock;
+        let q = Query::parse("^logo .psd$ !draft", Clock::default());
+        let mut m = QueryMatcher::from_query(&q);
+        assert!(m.matches("Logo_Final.psd", "Clients/KNC/Logo_Final.psd"));
+        assert!(!m.matches("Logo_Draft.psd", "Clients/KNC/Logo_Draft.psd"));
+        assert!(!m.matches("Banner_Logo.psd", "Clients/KNC/Banner_Logo.psd"));
+
+        let qp = Query::parse(r"Clients\KNC\logo", Clock::default());
+        let mut mp = QueryMatcher::from_query(&qp);
+        assert!(mp.matches("Logo.psd", "Clients/KNC/Logo.psd"));
+        assert!(!mp.matches("Logo.psd", "Other/Logo.psd"));
     }
 }

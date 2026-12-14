@@ -315,6 +315,26 @@ impl Workspace {
             ExplorerEvent::PickFiles(paths) => {
                 crate::file_picker::picked(self, paths.clone(), window, cx);
             }
+            ExplorerEvent::OpenTagDialog { paths } => {
+                if !self.is_picker() {
+                    self.open_new_tag_modal(paths.clone(), window, cx);
+                }
+            }
+            ExplorerEvent::OpenNoteDialog { path } => {
+                if !self.is_picker() {
+                    self.open_edit_note_modal(path.clone(), window, cx);
+                }
+            }
+            ExplorerEvent::OpenCollectionDialog { paths } => {
+                if !self.is_picker() {
+                    self.open_new_collection_modal(paths.clone(), window, cx);
+                }
+            }
+            ExplorerEvent::OpenDedupPage { root } => {
+                if !self.is_picker() {
+                    self.open_dedup_page(root.clone(), false, window, cx);
+                }
+            }
         }
     }
 

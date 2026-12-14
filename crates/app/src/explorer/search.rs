@@ -161,9 +161,43 @@ impl Explorer {
             return;
         }
         let results = self.without_gone(results);
+        let results = self.filter_catalog_hits(results, cx);
         let results = self.arrange_results(results);
         self.show_search_results(results);
         cx.notify();
+    }
+
+    /// Applies `tag:` and `note:` catalog predicates to subfolder search hits when present in the
+    /// active query.
+    fn filter_catalog_hits(&self, mut results: SearchResults, cx: &gpui::App) -> SearchResults {
+        let query = self.search_query();
+        if !query.has_catalog_filters() {
+            return results;
+        }
+        let Some(store) = crate::catalog_store::CatalogStore::try_global(cx) else {
+            return results;
+        };
+        let cat = store.read(cx);
+        let note_needle = query.note_needle().unwrap_or("");
+        let matches = |hit: &arke_core::SearchHit| {
+            let path = results.root.join(&*hit.rel);
+            cat.matches_tag_filters(&path, &query.tags)
+                && cat.matches_note_filter(&path, note_needle)
+        };
+        let split = results.hits.len().saturating_sub(results.similar);
+        results.similar = results.hits[split..]
+            .iter()
+            .filter(|hit| matches(hit))
+            .count();
+        let kept: Vec<_> = results
+            .hits
+            .iter()
+            .filter(|hit| matches(hit))
+            .cloned()
+            .collect();
+        results.matched = u32::try_from(kept.len()).unwrap_or(u32::MAX);
+        results.hits = Arc::new(kept);
+        results
     }
 
     /// Fresh results in the order the header chose (they arrive in relevance order). Sorting a

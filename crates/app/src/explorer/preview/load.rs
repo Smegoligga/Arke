@@ -315,6 +315,8 @@ pub(super) fn load_svg(
         height: u32::try_from(rendered_size.height.0).unwrap_or(1),
         image,
         info: None,
+        palette: Vec::new(),
+        design: None,
     }
 }
 
@@ -436,25 +438,25 @@ pub(super) fn load_markdown_images(
 /// A picture that stands for the file (a video's frame, cover art, a design file's thumbnail),
 /// shown like an image; its size is the picture's.
 pub(super) fn picture_data(picture: arke_core::thumbs::Thumbnail) -> PreviewData {
-    let (width, height) = (picture.width, picture.height);
-    crate::media::to_render_image(picture).map_or(PreviewData::Nothing, |image| {
-        PreviewData::Image {
-            image,
-            width,
-            height,
-            info: None,
-        }
-    })
+    super::catalog::picture_data_with_design(picture, None)
 }
 
 /// A decoded photo with its own size and capture info.
 fn photo_data(photo: arke_core::thumbs::Photo) -> PreviewData {
+    let palette = arke_catalog::inspect::extract_palette(
+        &photo.image.rgba,
+        photo.image.width,
+        photo.image.height,
+        5,
+    );
     crate::media::to_render_image(photo.image).map_or(PreviewData::Nothing, |image| {
         PreviewData::Image {
             image,
             width: photo.width,
             height: photo.height,
             info: photo.info,
+            palette,
+            design: None,
         }
     })
 }
@@ -570,8 +572,7 @@ pub(super) fn load(
         .filter(|_| arke_core::filetype::can_design_thumbnail(entry))
         .filter(|_| !arke_core::remote::is_remote(path))
     {
-        return arke_core::thumbs::design_thumbnail(fs, path, design, IMAGE_SIDE)
-            .map_or(PreviewData::Nothing, picture_data);
+        return super::catalog::load_design(fs, path, design);
     }
     // A camera raw file: the preview it carries (#333), as in the icons view, with the raw
     // file's size and capture info. Not on a server, where opening it could fetch all of it.
@@ -896,6 +897,10 @@ impl PreviewPane {
         self.preview = preview;
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "keeps upstream match arms in place for clean upstream merges"
+    )]
     pub(in crate::explorer) fn handle_preview(
         &mut self,
         generation: u64,
@@ -930,11 +935,15 @@ impl PreviewPane {
                     width,
                     height,
                     info,
+                    palette,
+                    design,
                 } => PreviewBody::Image {
                     image,
                     width,
                     height,
                     info,
+                    palette,
+                    design,
                 },
                 PreviewData::Text(head) => PreviewBody::Text {
                     encoding: head.encoding,

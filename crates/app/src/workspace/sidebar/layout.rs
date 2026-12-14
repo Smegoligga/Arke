@@ -372,6 +372,9 @@ impl Sidebar {
                 .map(|(ix, row)| self.sections_flip.row(section_of(ix), row))
                 .collect();
         }
+        if !self.props.picker_mode {
+            items.extend(self.render_catalog_sections(cx));
+        }
         items
     }
 

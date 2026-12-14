@@ -14,8 +14,8 @@ use rust_i18n::t;
 
 use super::rows::{group_with, needs};
 use super::{
-    Page, SettingsPanel, about, appearance, arrangement, context_menu, files, general, reset,
-    search, search_page, shortcuts, sorting, startup, tabs_sidebar,
+    Page, SettingsPanel, about, appearance, arrangement, context_menu, dialog, files, general,
+    reset, search, search_page, shortcuts, sorting, startup, tabs_sidebar,
 };
 use crate::assets::Icon;
 use crate::settings::Settings;
@@ -1204,7 +1204,7 @@ pub(super) static ROWS: &[Row] = &[
         (P::Integration, G::WindowsShell, 25),
         "file-dialogs",
         "settings.dialogs",
-        startup::file_dialogs,
+        dialog::file_dialogs,
     )
     .words(&["open", "save", "dialog", "picker", "file dialog"])
     .windows()
@@ -1214,7 +1214,7 @@ pub(super) static ROWS: &[Row] = &[
         (P::Integration, G::WindowsShell, 26),
         "dialog-show-sidebar",
         "settings.dialogs_show_sidebar",
-        startup::dialog_show_sidebar,
+        dialog::dialog_show_sidebar,
     )
     .sub()
     .words(&["dialog", "sidebar", "navigation"])
@@ -1224,7 +1224,7 @@ pub(super) static ROWS: &[Row] = &[
         (P::Integration, G::WindowsShell, 27),
         "dialog-show-tabs",
         "settings.dialogs_show_tabs",
-        startup::dialog_show_tabs,
+        dialog::dialog_show_tabs,
     )
     .sub()
     .words(&["dialog", "tabs"])
@@ -1234,7 +1234,7 @@ pub(super) static ROWS: &[Row] = &[
         (P::Integration, G::WindowsShell, 28),
         "dialog-full-toolbar",
         "settings.dialogs_full_toolbar",
-        startup::dialog_full_toolbar,
+        dialog::dialog_full_toolbar,
     )
     .sub()
     .words(&["dialog", "toolbar", "cut", "copy", "split"])
@@ -1244,7 +1244,7 @@ pub(super) static ROWS: &[Row] = &[
         (P::Integration, G::WindowsShell, 29),
         "dialog-preview-pane",
         "settings.dialogs_preview_pane",
-        startup::dialog_preview_pane,
+        dialog::dialog_preview_pane,
     )
     .sub()
     .words(&["dialog", "preview"])
@@ -1254,7 +1254,7 @@ pub(super) static ROWS: &[Row] = &[
         (P::Integration, G::WindowsShell, 30),
         "dialog-excluded",
         "settings.dialogs_excluded",
-        startup::dialog_excluded_apps,
+        dialog::dialog_excluded_apps,
     )
     .sub()
     .windows()

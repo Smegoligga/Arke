@@ -37,6 +37,7 @@ mod details;
 mod dimensions;
 mod dnd;
 // The shared drop policy: every place that takes drops asks it (through `dnd.rs`).
+mod catalog_scope;
 pub(crate) mod drop_policy;
 pub(crate) mod elevate;
 mod events;
@@ -58,6 +59,8 @@ pub(crate) mod ops;
 mod paste_data;
 mod path_bar;
 mod path_edit;
+mod picker;
+pub(crate) use picker::{PickerFilter, PickerMode};
 pub(crate) mod photos;
 mod preview;
 mod refresh_flash;
@@ -599,6 +602,22 @@ pub(crate) enum ExplorerEvent {
         dir: PathBuf,
         kind: ops::NewItem,
     },
+    /// Open the "Create tag" modal and apply the new tag to `paths`.
+    OpenTagDialog {
+        paths: Vec<PathBuf>,
+    },
+    /// Open the "Edit note" modal for `path`.
+    OpenNoteDialog {
+        path: PathBuf,
+    },
+    /// Open the "New collection" modal seeded with `paths`.
+    OpenCollectionDialog {
+        paths: Vec<PathBuf>,
+    },
+    /// Open the BLAKE3 Duplicate Finder page rooted at `root`.
+    OpenDedupPage {
+        root: PathBuf,
+    },
     /// Split or unsplit the current tab.
     ToggleSplit,
     /// This pane was clicked (becomes the active side in dual pane).
@@ -703,51 +722,6 @@ pub(crate) enum ExplorerEvent {
     /// Open / Save picker mode: the user activated file(s) (double click or Enter), or pressed
     /// Enter with nothing selected (empty list).
     PickFiles(Vec<PathBuf>),
-}
-
-/// Whether an [`Explorer`] pane is running inside Arke's Open / Save picker.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) enum PickerMode {
-    #[default]
-    Off,
-    Active,
-}
-
-impl PickerMode {
-    pub(crate) const fn is_active(self) -> bool {
-        matches!(self, Self::Active)
-    }
-}
-
-/// File-type filter applied to an [`Explorer`] pane shown inside Arke's Open / Save picker.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) struct PickerFilter {
-    /// Hide files and show folders only (`Mode::Folder`).
-    pub(crate) folders_only: bool,
-    /// Semicolon-separated wildcard spec (e.g. `"*.png;*.jpg"`); empty or `"*.*"` shows all files.
-    pub(crate) spec: String,
-}
-
-impl PickerFilter {
-    /// Whether this filter restricts which entries are displayed.
-    pub(crate) fn is_active(&self) -> bool {
-        if self.folders_only {
-            return true;
-        }
-        let spec = self.spec.trim();
-        !spec.is_empty() && spec != "*" && spec != "*.*"
-    }
-
-    /// Whether `entry` passes this filter (directories always stay visible so users can browse).
-    pub(crate) fn allows(&self, entry: &Entry) -> bool {
-        if entry.is_dir_like() {
-            return true;
-        }
-        if self.folders_only {
-            return false;
-        }
-        arke_dialog::proto::matches(&self.spec, &entry.name)
-    }
 }
 
 /// Where this `Explorer` sits in its tab. Set by `Workspace` before every render.
@@ -1300,6 +1274,7 @@ impl Explorer {
         let media = MediaStore::global(&services, cx);
         let settings = SettingsStore::global(cx);
         let folder_views = crate::folder_views::FolderViewStore::global(cx);
+        let catalog = crate::catalog_store::CatalogStore::global(cx);
         let preview =
             cx.new(|cx| preview::PreviewPane::new(services.clone(), events_tx.clone(), cx));
         let mut subscriptions = vec![
@@ -1307,6 +1282,7 @@ impl Explorer {
             cx.observe(&media, |_, _, cx| cx.notify()),
             cx.observe(&settings, Self::on_settings_changed),
             cx.observe(&folder_views, Self::on_folder_views_changed),
+            cx.observe(&catalog, Self::on_catalog_changed),
             cx.subscribe_in(&path_input, window, Self::on_path_event),
             cx.on_blur(&input_focus, window, |this, _window, cx| {
                 if this.path_bar.editing {

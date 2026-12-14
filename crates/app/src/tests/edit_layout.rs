@@ -134,9 +134,16 @@ fn select_one(cx: &mut VisualTestContext, view: &Entity<Explorer>) {
     settle(cx);
 }
 
-/// The pen in the navigation group opens the editor.
+/// The Arke logo menu opens the layout editor.
 fn edit(cx: &mut VisualTestContext) {
-    click(cx, "edit-layout");
+    let trigger = if drawn(cx, "brand-menu") {
+        "brand-menu"
+    } else {
+        "title-brand-menu"
+    };
+    click(cx, trigger);
+    side_menus::pick(cx, &t!("layout.edit_menu"));
+    settle(cx);
     assert!(drawn(cx, "layout-editor"), "the editor is open");
 }
 
@@ -491,12 +498,12 @@ fn an_empty_sidebar_goes_and_comes_back_to_edit(cx: &mut TestAppContext) {
         }
     });
     assert!(!drawn(cx, "sidebar-column"), "nothing to show");
-    assert!(drawn(cx, "window-lead") && drawn(cx, "title-settings"));
+    assert!(drawn(cx, "window-lead") && drawn(cx, "title-brand-menu"));
     assert!(drawn(cx, "pane-nav"), "Back and Forward in the pane bar");
     let nav = bounds(cx, "pane-nav");
     assert!(nav.left() < px(60.), "the panes take the width: {nav:?}");
 
-    click(cx, "edit-layout");
+    edit(cx);
     assert!(drawn(cx, "sidebar-column"), "back while editing");
     assert!(drawn(cx, "hidden-section-network"));
     click(cx, "layout-piece-network");
@@ -565,8 +572,8 @@ fn the_tip_shows_the_first_time_only(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_dock_pushes_the_content_up_and_the_rest_is_dimmed(cx: &mut TestAppContext) {
     let (_ws, _view, cx) = open(cx);
-    // The pointer rests on the pen, as when it is clicked: its tooltip may show.
-    let pen = bounds(cx, "edit-layout").center();
+    // The pointer rests on the logo trigger, as when it is clicked: its tooltip may show.
+    let pen = bounds(cx, "brand-menu").center();
     cx.simulate_mouse_move(pen, None, Modifiers::none());
     settle(cx);
     edit(cx);

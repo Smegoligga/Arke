@@ -4128,7 +4128,7 @@ fn middle_click_opens_pages_in_background_tabs(cx: &mut TestAppContext) {
     let (ws, cx) = setup_workspace(cx, fs, r"C:\a");
     let first = ws.update(cx, |ws, _| ws.active_view().clone());
     wait_until(cx, &first, "load", loaded(r"C:\a"));
-    middle_click_drawn(cx, "open-settings");
+    middle_click_drawn(cx, "brand-menu");
     cx.run_until_parked();
     assert_eq!(active(&ws, cx), 0, "the tab shown stays shown");
     assert_eq!(
@@ -4136,7 +4136,7 @@ fn middle_click_opens_pages_in_background_tabs(cx: &mut TestAppContext) {
         ["a".to_owned(), t!("settings.title").into_owned()]
     );
     middle_click_drawn(cx, "open-recycle");
-    middle_click_drawn(cx, "open-settings");
+    middle_click_drawn(cx, "brand-menu");
     cx.run_until_parked();
     assert_eq!(active(&ws, cx), 0);
     assert_eq!(
@@ -4184,14 +4184,14 @@ fn ctrl_middle_click_opens_pages_in_front_tabs(cx: &mut TestAppContext) {
         "Ctrl+middle click on the Recycle Bin switches to it"
     );
     ws.update_in(cx, |ws, window, cx| ws.activate(0, window, cx));
-    ctrl_middle(cx, "open-settings");
+    ctrl_middle(cx, "brand-menu");
     assert_eq!(
         active(&ws, cx),
         3,
         "Ctrl+middle click on Settings switches to it"
     );
     // Settings is open and shown: Ctrl+click on its button doesn't close it.
-    click_drawn_with(cx, "open-settings", Modifiers::control());
+    click_drawn_with(cx, "brand-menu", Modifiers::control());
     assert_eq!(
         tab_names(cx).len(),
         4,
@@ -4200,7 +4200,7 @@ fn ctrl_middle_click_opens_pages_in_front_tabs(cx: &mut TestAppContext) {
     assert_eq!(active(&ws, cx), 3);
     // Ctrl+middle click on a page open in another tab switches to that tab.
     ws.update_in(cx, |ws, window, cx| ws.activate(0, window, cx));
-    ctrl_middle(cx, "open-settings");
+    ctrl_middle(cx, "brand-menu");
     assert_eq!(active(&ws, cx), 3, "the open Settings comes to the front");
     assert_eq!(tab_names(cx).len(), 4, "and isn't opened twice");
 }
@@ -4216,7 +4216,7 @@ fn ctrl_click_opens_pages_in_background_tabs(cx: &mut TestAppContext) {
     let (ws, cx) = setup_workspace(cx, fs, r"C:\a");
     let first = ws.update(cx, |ws, _| ws.active_view().clone());
     wait_until(cx, &first, "load", loaded(r"C:\a"));
-    for selector in ["open-home", "open-recycle", "open-settings"] {
+    for selector in ["open-home", "open-recycle", "brand-menu"] {
         click_drawn_with(cx, selector, Modifiers::control());
         assert_eq!(
             active(&ws, cx),
@@ -4234,7 +4234,7 @@ fn ctrl_click_opens_pages_in_background_tabs(cx: &mut TestAppContext) {
         ]
     );
     // Settings is open already: Ctrl+click flashes its tab, as a middle click does.
-    click_drawn_with(cx, "open-settings", Modifiers::control());
+    click_drawn_with(cx, "brand-menu", Modifiers::control());
     assert_eq!(active(&ws, cx), 0);
     assert_eq!(tab_names(cx).len(), 4, "Settings isn't opened twice");
     click_drawn_with(cx, "open-home", Modifiers::control_shift());
@@ -4446,8 +4446,8 @@ fn middle_click_on_home_and_settings_opens_a_background_tab(cx: &mut TestAppCont
     let home = t!("home.title").into_owned();
     let settings = t!("settings.title").into_owned();
     for (collapsed, home_at, settings_at) in [
-        (false, "open-home".to_owned(), "open-settings".to_owned()),
-        (true, format!("rail {home}"), format!("rail {settings}")),
+        (false, "open-home".to_owned(), "brand-menu".to_owned()),
+        (true, format!("rail {home}"), "rail-brand-menu".to_owned()),
     ] {
         // The tabs are read where the open sidebar lists them.
         let before = tab_names(cx).len();
@@ -4483,7 +4483,7 @@ fn reopening_a_closed_tab_brings_its_page_back(cx: &mut TestAppContext) {
     wait_until(cx, &first, "load", loaded(r"C:\a"));
     middle_click_drawn(cx, "open-home");
     middle_click_drawn(cx, "open-recycle");
-    middle_click_drawn(cx, "open-settings");
+    middle_click_drawn(cx, "brand-menu");
     cx.run_until_parked();
     // Page tabs opened from the sidebar go to the end, in the order they were opened (#656).
     let expected = [
@@ -4591,7 +4591,7 @@ fn new_tabs_go_to_the_end_and_tabs_from_content_follow_their_opener(cx: &mut Tes
     assert_eq!(paths(&ws, cx)[2], r"C:\d", "switching tabs resets the run");
 
     // A page opened from the sidebar goes last.
-    middle_click_drawn(cx, "open-settings");
+    middle_click_drawn(cx, "brand-menu");
     cx.run_until_parked();
     assert_eq!(ws.update(cx, |ws, _| ws.tab_views().count()), 10);
     assert_eq!(active(&ws, cx), 1);

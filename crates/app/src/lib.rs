@@ -70,6 +70,7 @@ mod bench_list;
 mod brand;
 mod build_info;
 mod caption;
+pub(crate) mod catalog_store;
 mod child_hosts;
 mod cli;
 #[cfg_attr(
@@ -554,6 +555,20 @@ fn app_main(mut args: Args) {
                 None
             } else {
                 shelf::default_path()
+            },
+            cx,
+        );
+        // User file catalog (tags, notes, collections) & offline drive manifest
+        catalog_store::CatalogStore::init(
+            if bench.is_some() {
+                None
+            } else {
+                catalog_store::default_path()
+            },
+            if bench.is_some() {
+                None
+            } else {
+                catalog_store::default_offline_dir()
             },
             cx,
         );

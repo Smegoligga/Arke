@@ -63,6 +63,7 @@ use rust_i18n::t;
 use super::{AppEvent, Explorer, kind_icon, spawn_thread};
 use office::{SlidesView, WorkbookView};
 
+mod catalog;
 mod folder_total;
 mod load;
 mod office;
@@ -197,6 +198,10 @@ pub(crate) enum PreviewBody {
         height: u32,
         /// Capture info (photos only)
         info: Option<PhotoInfo>,
+        /// Dominant RGB swatches extracted off the UI thread.
+        palette: Vec<[u8; 3]>,
+        /// Photoshop canvas header info (`.psd` / `.psb`).
+        design: Option<arke_core::design::PsdInfo>,
     },
     /// Text and code: lines with highlight ranges, read as they come into view
     Text {
@@ -270,6 +275,10 @@ pub(crate) enum PreviewData {
         height: u32,
         /// Capture info (photos only)
         info: Option<PhotoInfo>,
+        /// Dominant RGB swatches extracted off the UI thread.
+        palette: Vec<[u8; 3]>,
+        /// Photoshop canvas header info (`.psd` / `.psb`).
+        design: Option<arke_core::design::PsdInfo>,
     },
     Text(TextHead),
     /// A PDF page rendered for `target`
@@ -549,6 +558,14 @@ impl Explorer {
             PreviewEvent::SplitMoved => Self::save_preview_split(cx),
             PreviewEvent::TextMenu { position } => {
                 self.open_preview_text_menu(*position, window, cx);
+            }
+            PreviewEvent::OpenTagDialog(path) => {
+                cx.emit(super::ExplorerEvent::OpenTagDialog {
+                    paths: vec![path.clone()],
+                });
+            }
+            PreviewEvent::OpenNoteDialog(path) => {
+                cx.emit(super::ExplorerEvent::OpenNoteDialog { path: path.clone() });
             }
         }
     }
