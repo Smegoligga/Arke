@@ -113,10 +113,10 @@ fn dedup_type_label(kind: DedupType) -> std::borrow::Cow<'static, str> {
 const fn dedup_type_icon(kind: DedupType) -> Icon {
     match kind {
         DedupType::All => Icon::ViewList,
-        DedupType::Images => Icon::FtImage,
+        DedupType::Images => Icon::Image,
         DedupType::Design => Icon::Accent,
-        DedupType::Videos => Icon::FtVideo,
-        DedupType::Documents => Icon::FtDoc,
+        DedupType::Videos => Icon::KfVideos,
+        DedupType::Documents => Icon::KfDocuments,
         DedupType::Archives => Icon::FtArchive,
     }
 }

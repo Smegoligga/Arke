@@ -84,3 +84,10 @@ impl Workspace {
             .into_any_element()
     }
 }
+
+impl super::sidebar::Sidebar {
+    /// Compact brand menu trigger at the bottom of the collapsed sidebar rail.
+    pub(super) fn rail_brand_menu(&self, cx: &App) -> AnyElement {
+        Workspace::brand_menu_trigger("rail-brand-menu", self.workspace.clone(), cx)
+    }
+}

@@ -12,6 +12,7 @@ settings.dialogs:
   ru: "Использовать Arke для диалогов «Открыть» и «Сохранить»"
   fr: "Utiliser Arke pour les boîtes Ouvrir et Enregistrer"
   ko: "열기 및 저장 대화 상자에 Arke 사용"
+  th: "ใช้ Arke สำหรับกล่องโต้ตอบเปิดและบันทึก"
 settings.dialogs_desc:
   en: "Show Arke when other programs ask to open or save files. Programs that add custom controls still use Windows' dialog."
   zh-TW: "其他程式要求開啟或儲存檔案時改用 Arke。含有自訂控制項的程式仍會使用 Windows 對話方塊。"
@@ -23,6 +24,7 @@ settings.dialogs_desc:
   ru: "Открывать Arke, когда другие программы запрашивают выбор или сохранение файлов. Программы со своими элементами управления по-прежнему используют диалог Windows."
   fr: "Affiche Arke lorsque d'autres programmes demandent d'ouvrir ou d'enregistrer des fichiers. Les programmes avec des contrôles personnalisés gardent le dialogue Windows."
   ko: "다른 프로그램이 파일을 열거나 저장할 때 Arke를 표시합니다. 사용자 지정 컨트롤을 추가하는 프로그램은 계속 Windows 대화 상자를 사용합니다."
+  th: "แสดง Arke เมื่อโปรแกรมอื่นขอเปิดหรือบันทึกไฟล์ โปรแกรมที่เพิ่มตัวควบคุมแบบกำหนดเองจะยังคงใช้กล่องโต้ตอบของ Windows"
 settings.dialogs_missing_dll:
   en: "arke_dialog.dll was not found beside arke.exe. Place arke_dialog.dll next to Arke to enable this."
   zh-TW: "在 arke.exe 旁找不到 arke_dialog.dll。請將 arke_dialog.dll 放在 Arke 同目錄下以啟用此功能。"
@@ -34,6 +36,7 @@ settings.dialogs_missing_dll:
   ru: "Файл arke_dialog.dll не найден рядом с arke.exe. Поместите arke_dialog.dll рядом с Arke, чтобы включить эту функцию."
   fr: "arke_dialog.dll est introuvable à côté d'arke.exe. Placez arke_dialog.dll à côté d'Arke pour activer cette option."
   ko: "arke.exe 옆에서 arke_dialog.dll을 찾을 수 없습니다. 이 기능을 켜려면 Arke 옆에 arke_dialog.dll을 두세요."
+  th: "ไม่พบ arke_dialog.dll ข้าง arke.exe วาง arke_dialog.dll ไว้ข้าง Arke เพื่อเปิดใช้งาน"
 settings.dialogs_excluded:
   en: "Use Windows' dialog for these programs"
   zh-TW: "這些程式維持使用 Windows 對話方塊"
@@ -45,6 +48,7 @@ settings.dialogs_excluded:
   ru: "Использовать диалог Windows для этих программ"
   fr: "Utiliser le dialogue Windows pour ces programmes"
   ko: "Windows 대화 상자를 사용할 프로그램"
+  th: "ใช้กล่องโต้ตอบของ Windows สำหรับโปรแกรมเหล่านี้"
 settings.dialogs_excluded_desc:
   en: "Listed executables bypass Arke and open the standard Windows dialog directly."
   zh-TW: "清單中的執行檔會略過 Arke，直接開啟標準 Windows 對話方塊。"
@@ -56,6 +60,7 @@ settings.dialogs_excluded_desc:
   ru: "Перечисленные исполняемые файлы обходят Arke и открывают стандартный диалог Windows."
   fr: "Les exécutables listés contournent Arke et ouvrent directement le dialogue Windows."
   ko: "목록에 있는 실행 파일은 Arke를 건너뛰고 표준 Windows 대화 상자를 직접 엽니다."
+  th: "ไฟล์ปฏิบัติการในรายการจะข้าม Arke และเปิดกล่องโต้ตอบมาตรฐานของ Windows โดยตรง"
 settings.dialogs_excluded_hint:
   en: "app.exe"
   zh-TW: "app.exe"
@@ -67,6 +72,7 @@ settings.dialogs_excluded_hint:
   ru: "app.exe"
   fr: "app.exe"
   ko: "app.exe"
+  th: "app.exe"
 settings.dialogs_excluded_add:
   en: "Add"
   zh-TW: "新增"
@@ -78,6 +84,7 @@ settings.dialogs_excluded_add:
   ru: "Добавить"
   fr: "Ajouter"
   ko: "추가"
+  th: "เพิ่ม"
 settings.dialogs_excluded_remove:
   en: "Remove"
   zh-TW: "移除"
@@ -89,6 +96,7 @@ settings.dialogs_excluded_remove:
   ru: "Удалить"
   fr: "Supprimer"
   ko: "제거"
+  th: "ลบออก"
 settings.dialogs_show_sidebar:
   en: "Show navigation sidebar in dialogs"
   zh-TW: "在對話方塊中顯示導覽側邊欄"
@@ -100,6 +108,7 @@ settings.dialogs_show_sidebar:
   ru: "Показывать боковую панель навигации в диалогах"
   fr: "Afficher la barre latérale dans les dialogues"
   ko: "대화 상자에 탐색 사이드바 표시"
+  th: "แสดงแถบข้างนำทางในกล่องโต้ตอบ"
 settings.dialogs_show_sidebar_desc:
   en: "Shows Favorites, This PC and Network beside the file list."
   zh-TW: "在檔案清單旁顯示我的最愛、此電腦與網路。"
@@ -111,6 +120,7 @@ settings.dialogs_show_sidebar_desc:
   ru: "Показывает Избранное, Этот компьютер и Сеть рядом со списком файлов."
   fr: "Affiche Favoris, Ce PC et Réseau à côté de la liste des fichiers."
   ko: "파일 목록 옆에 즐겨찾기, 내 PC 및 네트워크를 표시합니다."
+  th: "แสดงรายการโปรด พีซีนี้ และเครือข่ายข้างรายการไฟล์"
 settings.dialogs_show_tabs:
   en: "Show folder tabs in dialogs"
   zh-TW: "在對話方塊中顯示資料夾分頁"
@@ -122,6 +132,7 @@ settings.dialogs_show_tabs:
   ru: "Показывать вкладки папок в диалогах"
   fr: "Afficher les onglets de dossiers dans les dialogues"
   ko: "대화 상자에 폴더 탭 표시"
+  th: "แสดงแท็บโฟลเดอร์ในกล่องโต้ตอบ"
 settings.dialogs_show_tabs_desc:
   en: "Includes folders already open in Arke as quick tabs at the top of the dialog."
   zh-TW: "將 Arke 已開啟的資料夾作為快速分頁顯示在對話方塊上方。"
@@ -133,6 +144,7 @@ settings.dialogs_show_tabs_desc:
   ru: "Добавляет открытые в Arke папки как быстрые вкладки в верхней части диалога."
   fr: "Affiche les dossiers déjà ouverts dans Arke en onglets rapides en haut du dialogue."
   ko: "Arke에 열려 있는 폴더를 대화 상자 상단에 빠른 탭으로 표시합니다."
+  th: "รวมโฟลเดอร์ที่เปิดอยู่ใน Arke เป็นแท็บด่วนที่ด้านบนของกล่องโต้ตอบ"
 settings.dialogs_full_toolbar:
   en: "Show full file toolbar in dialogs"
   zh-TW: "在對話方塊中顯示完整檔案工具列"
@@ -144,6 +156,7 @@ settings.dialogs_full_toolbar:
   ru: "Показывать полную панель инструментов в диалогах"
   fr: "Afficher la barre d'outils complète dans les dialogues"
   ko: "대화 상자에 전체 파일 도구 모음 표시"
+  th: "แสดงแถบเครื่องมือไฟล์แบบเต็มในกล่องโต้ตอบ"
 settings.dialogs_full_toolbar_desc:
   en: "Shows Cut, Copy, Paste, Rename, Delete and Split pane instead of the compact dialog bar."
   zh-TW: "顯示剪下、複製、貼上、重新命名、刪除與分割窗格，取代精簡對話方塊工具列。"
@@ -155,6 +168,7 @@ settings.dialogs_full_toolbar_desc:
   ru: "Показывает Вырезать, Копировать, Вставить, Переименовать, Удалить и Разделение вместо компактной панели."
   fr: "Affiche Couper, Copier, Coller, Renommer, Supprimer et Fractionner au lieu de la barre compacte."
   ko: "간소화된 대화 상자 모음 대신 잘라내기, 복사, 붙여넣기, 이름 바꾸기, 삭제 및 창 분할을 표시합니다."
+  th: "แสดงตัด คัดลอก วาง เปลี่ยนชื่อ ลบ และแบ่งบานหน้าต่างแทนแถบเครื่องมือแบบย่อ"
 settings.dialogs_preview_pane:
   en: "Show preview pane in dialogs"
   zh-TW: "在對話方塊中顯示預覽窗格"
@@ -166,6 +180,7 @@ settings.dialogs_preview_pane:
   ru: "Показывать панель предпросмотра в диалогах"
   fr: "Afficher le volet d'aperçu dans les dialogues"
   ko: "대화 상자에 미리 보기 창 표시"
+  th: "แสดงบานหน้าต่างแสดงตัวอย่างในกล่องโต้ตอบ"
 settings.dialogs_preview_pane_desc:
   en: "Remembered separately from main Explorer windows."
   zh-TW: "與主檔案總管視窗的預覽窗格分開記憶。"
@@ -177,6 +192,7 @@ settings.dialogs_preview_pane_desc:
   ru: "Запоминается отдельно от основных окон."
   fr: "Mémorisé séparément des fenêtres principales."
   ko: "기본 탐색기 창과 별도로 기억됩니다."
+  th: "จดจำแยกต่างหากจากหน้าต่างสำรวจไฟล์หลัก"
 
 picker.open:
   en: "Open"
@@ -189,6 +205,7 @@ picker.open:
   ru: "Открыть"
   fr: "Ouvrir"
   ko: "열기"
+  th: "เปิด"
 picker.save:
   en: "Save"
   zh-TW: "儲存"
@@ -200,6 +217,7 @@ picker.save:
   ru: "Сохранить"
   fr: "Enregistrer"
   ko: "저장"
+  th: "บันทึก"
 picker.save_as:
   en: "Save As"
   zh-TW: "另存新檔"
@@ -211,6 +229,7 @@ picker.save_as:
   ru: "Сохранить как"
   fr: "Enregistrer sous"
   ko: "다른 이름으로 저장"
+  th: "บันทึกเป็น"
 picker.select_folder:
   en: "Select Folder"
   zh-TW: "選取資料夾"
@@ -222,6 +241,7 @@ picker.select_folder:
   ru: "Выбрать папку"
   fr: "Sélectionner un dossier"
   ko: "폴더 선택"
+  th: "เลือกโฟลเดอร์"
 picker.cancel:
   en: "Cancel"
   zh-TW: "取消"
@@ -233,6 +253,7 @@ picker.cancel:
   ru: "Отмена"
   fr: "Annuler"
   ko: "취소"
+  th: "ยกเลิก"
 picker.file_name:
   en: "File name"
   zh-TW: "檔案名稱"
@@ -244,6 +265,7 @@ picker.file_name:
   ru: "Имя файла"
   fr: "Nom du fichier"
   ko: "파일 이름"
+  th: "ชื่อไฟล์"
 picker.folder_name:
   en: "Folder name"
   zh-TW: "資料夾名稱"
@@ -255,6 +277,7 @@ picker.folder_name:
   ru: "Имя папки"
   fr: "Nom du dossier"
   ko: "폴더 이름"
+  th: "ชื่อโฟลเดอร์"
 picker.file_type:
   en: "File type"
   zh-TW: "檔案類型"
@@ -266,6 +289,7 @@ picker.file_type:
   ru: "Тип файла"
   fr: "Type de fichier"
   ko: "파일 형식"
+  th: "ชนิดไฟล์"
 picker.pin_folder:
   en: "Always start %{app} in this folder"
   zh-TW: "總是讓 %{app} 從這個資料夾開始"
@@ -277,6 +301,7 @@ picker.pin_folder:
   ru: "Всегда открывать %{app} в этой папке"
   fr: "Toujours ouvrir %{app} dans ce dossier"
   ko: "항상 이 폴더에서 %{app} 시작"
+  th: "เริ่ม %{app} ในโฟลเดอร์นี้เสมอ"
 picker.unpin_folder:
   en: "Stop starting %{app} in this folder"
   zh-TW: "取消固定 %{app} 的起始資料夾"
@@ -288,6 +313,7 @@ picker.unpin_folder:
   ru: "Не закреплять эту папку для %{app}"
   fr: "Ne plus ouvrir %{app} dans ce dossier"
   ko: "이 폴더의 %{app} 시작 고정 해제"
+  th: "เลิกเริ่ม %{app} ในโฟลเดอร์นี้"
 picker.use_windows_dialog:
   en: "Use Windows' dialog for %{app}"
   zh-TW: "讓 %{app} 使用 Windows 的對話方塊"
@@ -299,6 +325,7 @@ picker.use_windows_dialog:
   ru: "Использовать диалог Windows для %{app}"
   fr: "Utiliser la boîte de dialogue Windows pour %{app}"
   ko: "%{app}에 Windows 대화 상자 사용"
+  th: "ใช้กล่องโต้ตอบของ Windows สำหรับ %{app}"
 picker.choose_folder_first:
   en: "Open a folder first"
   zh-TW: "請先開啟資料夾"
@@ -310,6 +337,7 @@ picker.choose_folder_first:
   ru: "Сначала откройте папку"
   fr: "Ouvrez d'abord un dossier"
   ko: "먼저 폴더를 여세요"
+  th: "เปิดโฟลเดอร์ก่อน"
 picker.file_not_found:
   en: "File not found"
   zh-TW: "找不到檔案"
@@ -321,6 +349,7 @@ picker.file_not_found:
   ru: "Файл не найден"
   fr: "Fichier introuvable"
   ko: "파일을 찾을 수 없습니다"
+  th: "ไม่พบไฟล์"
 picker.invalid_name:
   en: "That name can't be used on Windows"
   zh-TW: "Windows 上無法使用此名稱"
@@ -332,6 +361,7 @@ picker.invalid_name:
   ru: "Это имя нельзя использовать в Windows"
   fr: "Ce nom ne peut pas être utilisé sous Windows"
   ko: "이 이름은 Windows에서 사용할 수 없습니다"
+  th: "ไม่สามารถใช้ชื่อนี้บน Windows ได้"
 picker.overwrite_title:
   en: "Replace existing file?"
   zh-TW: "要取代現有檔案嗎？"
@@ -343,6 +373,7 @@ picker.overwrite_title:
   ru: "Заменить существующий файл?"
   fr: "Remplacer le fichier existant ?"
   ko: "기존 파일을 바꾸시겠습니까?"
+  th: "แทนที่ไฟล์ที่มีอยู่หรือไม่?"
 picker.overwrite_message:
   en: "%{name} already exists. Replacing it will overwrite its contents."
   zh-TW: "%{name} 已存在。取代將會覆寫其內容。"
@@ -354,6 +385,7 @@ picker.overwrite_message:
   ru: "Файл %{name} уже существует. Замена перезапишет его содержимое."
   fr: "%{name} existe déjà. Le remplacer écrasera son contenu."
   ko: "%{name} 파일이 이미 있습니다. 바꾸면 내용이 덮어쓰기됩니다."
+  th: "มี %{name} อยู่แล้ว การแทนที่จะเขียนทับเนื้อหาเดิม"
 picker.replace:
   en: "Replace"
   zh-TW: "取代"
@@ -365,6 +397,7 @@ picker.replace:
   ru: "Заменить"
   fr: "Remplacer"
   ko: "바꾸기"
+  th: "แทนที่"
 picker.customize:
   en: "Customize dialog"
   zh-TW: "自訂對話方塊"
@@ -376,6 +409,7 @@ picker.customize:
   ru: "Настроить диалог"
   fr: "Personnaliser le dialogue"
   ko: "대화 상자 사용자 지정"
+  th: "ปรับแต่งกล่องโต้ตอบ"
 picker.opt_sidebar:
   en: "Navigation sidebar"
   zh-TW: "導覽側邊欄"
@@ -387,6 +421,7 @@ picker.opt_sidebar:
   ru: "Боковая панель навигации"
   fr: "Barre latérale de navigation"
   ko: "탐색 사이드바"
+  th: "แถบข้างนำทาง"
 picker.opt_tabs:
   en: "Folder tabs"
   zh-TW: "資料夾分頁"
@@ -398,6 +433,7 @@ picker.opt_tabs:
   ru: "Вкладки папок"
   fr: "Onglets de dossiers"
   ko: "폴더 탭"
+  th: "แท็บโฟลเดอร์"
 picker.opt_full_toolbar:
   en: "Full file toolbar"
   zh-TW: "完整檔案工具列"
@@ -409,6 +445,7 @@ picker.opt_full_toolbar:
   ru: "Полная панель инструментов"
   fr: "Barre d'outils complète"
   ko: "전체 파일 도구 모음"
+  th: "แถบเครื่องมือไฟล์แบบเต็ม"
 picker.opt_preview:
   en: "Preview pane"
   zh-TW: "預覽窗格"
@@ -420,3 +457,4 @@ picker.opt_preview:
   ru: "Панель предпросмотра"
   fr: "Volet d'aperçu"
   ko: "미리 보기 창"
+  th: "บานหน้าต่างแสดงตัวอย่าง"

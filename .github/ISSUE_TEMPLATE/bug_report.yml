@@ -5,8 +5,8 @@ body:
   - type: markdown
     attributes:
       value: |
-        The quickest way to report a bug is from Arke itself: **Settings › About › Report a problem › Open an issue on GitHub**. It opens this form with your version, system, settings and recent log already filled in, with your account, computer, server and file names taken out. Fill it in yourself if Arke won't start.
-        最快的回报方式是在 Arke 里：**设置 › 关于与更新 › 反馈问题 › 在 GitHub 上反馈**，版本、系统、设置和最近的日志会自动填好，账户、电脑、服务器和文件名都会去掉。Arke 打不开时再自己填。
+        The quickest way to report a bug is from Arke itself: **Settings › About › Report a problem › Open an issue on GitHub**. It opens this form with your version, system, how Arke is installed, settings, security software, drives and recent log already filled in, with your account, computer, server and file names taken out. Fill it in yourself if Arke won't start.
+        最快的回报方式是在 Arke 里：**设置 › 关于与更新 › 反馈问题 › 在 GitHub 上反馈**，版本、系统、安装方式、设置、安全软件、磁盘和最近的日志会自动填好，账户、电脑、服务器和文件名都会去掉。Arke 打不开时再自己填。
 
         **Already reported?** Give it a 👍 instead of opening a new one; that's how I see how many people it affects. **One problem per issue.**
         **已经有人回报过？** 请按 👍，不要再开新的，这样我才知道有多少人遇到。**一个 issue 只写一个问题。**

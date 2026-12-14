@@ -13,6 +13,7 @@ catalog.tags:
   ru: "Теги"
   fr: "Étiquettes"
   ko: "태그"
+  th: "แท็ก"
 
 catalog.new_tag:
   en: "New tag…"
@@ -25,6 +26,7 @@ catalog.new_tag:
   ru: "Новый тег…"
   fr: "Nouvelle étiquette…"
   ko: "새 태그…"
+  th: "แท็กใหม่…"
 
 catalog.new_tag_title:
   en: "Create tag"
@@ -37,6 +39,7 @@ catalog.new_tag_title:
   ru: "Создать тег"
   fr: "Créer une étiquette"
   ko: "태그 만들기"
+  th: "สร้างแท็ก"
 
 catalog.tag_name_placeholder:
   en: "Tag name"
@@ -49,6 +52,7 @@ catalog.tag_name_placeholder:
   ru: "Название тега"
   fr: "Nom de l'étiquette"
   ko: "태그 이름"
+  th: "ชื่อแท็ก"
 
 catalog.no_tags:
   en: "No tags yet"
@@ -61,6 +65,7 @@ catalog.no_tags:
   ru: "Тегов пока нет"
   fr: "Aucune étiquette"
   ko: "태그 없음"
+  th: "ยังไม่มีแท็ก"
 
 catalog.delete_tag:
   en: "Delete tag"
@@ -73,6 +78,7 @@ catalog.delete_tag:
   ru: "Удалить тег"
   fr: "Supprimer l'étiquette"
   ko: "태그 삭제"
+  th: "ลบแท็ก"
 
 catalog.remove_tag:
   en: "Remove tag"
@@ -85,6 +91,7 @@ catalog.remove_tag:
   ru: "Убрать тег"
   fr: "Retirer l'étiquette"
   ko: "태그 제거"
+  th: "นำแท็กออก"
 
 catalog.add_tag:
   en: "Add tag"
@@ -97,6 +104,7 @@ catalog.add_tag:
   ru: "Добавить тег"
   fr: "Ajouter une étiquette"
   ko: "태그 추가"
+  th: "เพิ่มแท็ก"
 
 catalog.note:
   en: "Note"
@@ -109,6 +117,7 @@ catalog.note:
   ru: "Заметка"
   fr: "Note"
   ko: "메모"
+  th: "บันทึกย่อ"
 
 catalog.edit_note:
   en: "Edit note…"
@@ -121,6 +130,7 @@ catalog.edit_note:
   ru: "Редактировать заметку…"
   fr: "Modifier la note…"
   ko: "메모 편집…"
+  th: "แก้ไขบันทึกย่อ…"
 
 catalog.note_placeholder:
   en: "Add a note for this item…"
@@ -133,6 +143,7 @@ catalog.note_placeholder:
   ru: "Добавить заметку…"
   fr: "Ajouter une note…"
   ko: "이 항목에 메모 추가…"
+  th: "เพิ่มบันทึกย่อสำหรับรายการนี้…"
 
 catalog.save:
   en: "Save"
@@ -145,6 +156,7 @@ catalog.save:
   ru: "Сохранить"
   fr: "Enregistrer"
   ko: "저장"
+  th: "บันทึก"
 
 catalog.clear_note:
   en: "Clear"
@@ -157,6 +169,7 @@ catalog.clear_note:
   ru: "Очистить"
   fr: "Effacer"
   ko: "지우기"
+  th: "ล้าง"
 
 catalog.collections:
   en: "Collections"
@@ -169,6 +182,7 @@ catalog.collections:
   ru: "Коллекции"
   fr: "Collections"
   ko: "컬렉션"
+  th: "คอลเลกชัน"
 
 catalog.new_collection:
   en: "New collection…"
@@ -181,6 +195,7 @@ catalog.new_collection:
   ru: "Новая коллекция…"
   fr: "Nouvelle collection…"
   ko: "새 컬렉션…"
+  th: "คอลเลกชันใหม่…"
 
 catalog.new_smart_folder:
   en: "New smart folder…"
@@ -193,6 +208,7 @@ catalog.new_smart_folder:
   ru: "Новая смарт-папка…"
   fr: "Nouveau dossier intelligent…"
   ko: "새 스마트 폴더…"
+  th: "โฟลเดอร์อัจฉริยะใหม่…"
 
 catalog.add_to_collection:
   en: "Add to collection"
@@ -205,6 +221,7 @@ catalog.add_to_collection:
   ru: "Добавить в коллекцию"
   fr: "Ajouter à la collection"
   ko: "컬렉션에 추가"
+  th: "เพิ่มไปยังคอลเลกชัน"
 
 catalog.remove_from_collection:
   en: "Remove from collection"
@@ -217,6 +234,7 @@ catalog.remove_from_collection:
   ru: "Убрать из коллекции"
   fr: "Retirer de la collection"
   ko: "컬렉션에서 제거"
+  th: "นำออกจากคอลเลกชัน"
 
 catalog.delete_collection:
   en: "Delete collection"
@@ -229,6 +247,7 @@ catalog.delete_collection:
   ru: "Удалить коллекцию"
   fr: "Supprimer la collection"
   ko: "컬렉션 삭제"
+  th: "ลบคอลเลกชัน"
 
 catalog.save_shelf_as_collection:
   en: "Save shelf as collection…"
@@ -241,6 +260,7 @@ catalog.save_shelf_as_collection:
   ru: "Сохранить полку как коллекцию…"
   fr: "Enregistrer l'étagère comme collection…"
   ko: "선반을 컬렉션으로 저장…"
+  th: "บันทึกชั้นวางเป็นคอลเลกชัน…"
 
 catalog.collection_name_placeholder:
   en: "Collection name"
@@ -253,6 +273,7 @@ catalog.collection_name_placeholder:
   ru: "Название коллекции"
   fr: "Nom de la collection"
   ko: "컬렉션 이름"
+  th: "ชื่อคอลเลกชัน"
 
 catalog.smart_query_placeholder:
   en: "Search query (e.g. ext:psd;jpg dm:7d)"
@@ -265,6 +286,7 @@ catalog.smart_query_placeholder:
   ru: "Запрос (напр. ext:psd;jpg dm:7d)"
   fr: "Requête (ex. ext:psd;jpg dm:7d)"
   ko: "검색 쿼리 (예: ext:psd;jpg dm:7d)"
+  th: "คำค้นหา (เช่น ext:psd;jpg dm:7d)"
 
 catalog.smart_scope_all:
   en: "All indexed drives"
@@ -277,6 +299,7 @@ catalog.smart_scope_all:
   ru: "Все индексированные диски"
   fr: "Tous les lecteurs indexés"
   ko: "인덱싱된 모든 드라이브"
+  th: "ไดรฟ์ที่ทำดัชนีทั้งหมด"
 
 catalog.smart_scope_current:
   en: "Current folder"
@@ -289,6 +312,7 @@ catalog.smart_scope_current:
   ru: "Текущая папка"
   fr: "Dossier actuel"
   ko: "현재 폴더"
+  th: "โฟลเดอร์ปัจจุบัน"
 
 catalog.create:
   en: "Create"
@@ -301,6 +325,7 @@ catalog.create:
   ru: "Создать"
   fr: "Créer"
   ko: "만들기"
+  th: "สร้าง"
 
 catalog.empty:
   en: "No items match"
@@ -313,6 +338,7 @@ catalog.empty:
   ru: "Ничего не найдено"
   fr: "Aucun élément correspondant"
   ko: "일치하는 항목 없음"
+  th: "ไม่พบรายการที่ตรงกัน"
 
 catalog.missing_on_disk:
   en: "Missing"
@@ -325,6 +351,7 @@ catalog.missing_on_disk:
   ru: "Отсутствует"
   fr: "Introuvable"
   ko: "없음"
+  th: "ไม่พบไฟล์"
 
 catalog.reveal:
   en: "Show in folder"
@@ -337,6 +364,7 @@ catalog.reveal:
   ru: "Показать в папке"
   fr: "Afficher dans le dossier"
   ko: "폴더에서 보기"
+  th: "แสดงในโฟลเดอร์"
 
 catalog.added_to_collection:
   en: "Added %{count} item(s) to “%{name}”"
@@ -349,6 +377,7 @@ catalog.added_to_collection:
   ru: "Добавлено %{count} в «%{name}»"
   fr: "%{count} élément(s) ajouté(s) à « %{name} »"
   ko: "“%{name}”에 %{count}개 항목 추가됨"
+  th: "เพิ่ม %{count} รายการลงใน “%{name}” แล้ว"
 
 catalog.filter_placeholder:
   en: "Filter items…"
@@ -361,6 +390,7 @@ catalog.filter_placeholder:
   ru: "Фильтр…"
   fr: "Filtrer…"
   ko: "항목 필터…"
+  th: "กรองรายการ…"
 
 inspect.colors:
   en: "Colors"
@@ -373,6 +403,7 @@ inspect.colors:
   ru: "Цвета"
   fr: "Couleurs"
   ko: "색상"
+  th: "สี"
 
 inspect.copied_hex:
   en: "Copied %{hex}"
@@ -385,6 +416,7 @@ inspect.copied_hex:
   ru: "Скопировано: %{hex}"
   fr: "%{hex} copié"
   ko: "%{hex} 복사됨"
+  th: "คัดลอก %{hex} แล้ว"
 
 inspect.color_mode:
   en: "Color mode"
@@ -397,6 +429,7 @@ inspect.color_mode:
   ru: "Цветовой режим"
   fr: "Mode colorimétrique"
   ko: "색상 모드"
+  th: "โหมดสี"
 
 inspect.dpi:
   en: "Resolution"
@@ -409,6 +442,7 @@ inspect.dpi:
   ru: "Разрешение"
   fr: "Résolution"
   ko: "해상도"
+  th: "ความละเอียด"
 
 inspect.pages:
   en: "Pages"
@@ -421,6 +455,7 @@ inspect.pages:
   ru: "Страниц"
   fr: "Pages"
   ko: "페이지"
+  th: "หน้า"
 
 dedup.title:
   en: "Duplicate files"
@@ -433,6 +468,7 @@ dedup.title:
   ru: "Дубликаты файлов"
   fr: "Fichiers en double"
   ko: "중복 파일"
+  th: "ไฟล์ซ้ำ"
 
 dedup.find_here:
   en: "Find duplicates here…"
@@ -445,6 +481,7 @@ dedup.find_here:
   ru: "Найти дубликаты здесь…"
   fr: "Rechercher les doublons ici…"
   ko: "여기서 중복 파일 찾기…"
+  th: "ค้นหาไฟล์ซ้ำที่นี่…"
 
 dedup.scan:
   en: "Scan"
@@ -457,6 +494,7 @@ dedup.scan:
   ru: "Сканировать"
   fr: "Analyser"
   ko: "검사"
+  th: "สแกน"
 
 dedup.stop:
   en: "Stop"
@@ -469,6 +507,7 @@ dedup.stop:
   ru: "Остановить"
   fr: "Arrêter"
   ko: "중지"
+  th: "หยุด"
 
 dedup.scanning:
   en: "Scanning files (%{count} checked)…"
@@ -481,6 +520,7 @@ dedup.scanning:
   ru: "Сканирование файлов (%{count})…"
   fr: "Analyse des fichiers (%{count})…"
   ko: "파일 검사 중 (%{count}개)…"
+  th: "กำลังสแกนไฟล์ (ตรวจแล้ว %{count})…"
 
 dedup.hashing:
   en: "Verifying BLAKE3 hashes (%{done}/%{total})…"
@@ -493,6 +533,7 @@ dedup.hashing:
   ru: "Проверка хешей BLAKE3 (%{done}/%{total})…"
   fr: "Vérification BLAKE3 (%{done}/%{total})…"
   ko: "BLAKE3 해시 확인 중 (%{done}/%{total})…"
+  th: "กำลังตรวจสอบแฮช BLAKE3 (%{done}/%{total})…"
 
 dedup.summary:
   en: "%{groups} duplicate groups · %{size} reclaimable"
@@ -505,6 +546,7 @@ dedup.summary:
   ru: "Групп дубликатов: %{groups} · можно освободить %{size}"
   fr: "%{groups} groupes · %{size} récupérables"
   ko: "중복 그룹 %{groups}개 · %{size} 확보 가능"
+  th: "%{groups} กลุ่มไฟล์ซ้ำ · คืนพื้นที่ได้ %{size}"
 
 dedup.none_found:
   en: "No duplicate files found"
@@ -517,6 +559,7 @@ dedup.none_found:
   ru: "Дубликаты не найдены"
   fr: "Aucun doublon trouvé"
   ko: "중복 파일이 없습니다"
+  th: "ไม่พบไฟล์ซ้ำ"
 
 dedup.keep_newest:
   en: "Keep newest"
@@ -529,6 +572,7 @@ dedup.keep_newest:
   ru: "Оставить новые"
   fr: "Garder les plus récents"
   ko: "최신 유지"
+  th: "เก็บไฟล์ใหม่สุด"
 
 dedup.keep_oldest:
   en: "Keep oldest"
@@ -541,6 +585,7 @@ dedup.keep_oldest:
   ru: "Оставить старые"
   fr: "Garder les plus anciens"
   ko: "가장 오래된 파일 유지"
+  th: "เก็บไฟล์เก่าสุด"
 
 dedup.keep_shortest:
   en: "Keep shortest path"
@@ -553,6 +598,7 @@ dedup.keep_shortest:
   ru: "Оставить короткий путь"
   fr: "Garder le chemin le plus court"
   ko: "가장 짧은 경로 유지"
+  th: "เก็บเส้นทางสั้นสุด"
 
 dedup.recycle_selected:
   en: "Move %{count} to Recycle Bin (%{size})"
@@ -565,6 +611,7 @@ dedup.recycle_selected:
   ru: "В корзину: %{count} (%{size})"
   fr: "Mettre %{count} à la Corbeille (%{size})"
   ko: "%{count}개를 휴지통으로 이동 (%{size})"
+  th: "ย้าย %{count} รายการไปยังถังรีไซเคิล (%{size})"
 
 dedup.type_all:
   en: "All files"
@@ -577,6 +624,7 @@ dedup.type_all:
   ru: "Все файлы"
   fr: "Tous les fichiers"
   ko: "모든 파일"
+  th: "ไฟล์ทั้งหมด"
 
 dedup.type_images:
   en: "Images"
@@ -589,6 +637,7 @@ dedup.type_images:
   ru: "Изображения"
   fr: "Images"
   ko: "이미지"
+  th: "รูปภาพ"
 
 dedup.type_design:
   en: "Design"
@@ -601,6 +650,7 @@ dedup.type_design:
   ru: "Дизайн"
   fr: "Design"
   ko: "디자인"
+  th: "งานออกแบบ"
 
 dedup.type_videos:
   en: "Videos"
@@ -613,6 +663,7 @@ dedup.type_videos:
   ru: "Видео"
   fr: "Vidéos"
   ko: "동영상"
+  th: "วิดีโอ"
 
 dedup.type_documents:
   en: "Documents"
@@ -625,6 +676,7 @@ dedup.type_documents:
   ru: "Документы"
   fr: "Documents"
   ko: "문서"
+  th: "เอกสาร"
 
 dedup.type_archives:
   en: "Archives"
@@ -637,6 +689,7 @@ dedup.type_archives:
   ru: "Архивы"
   fr: "Archives"
   ko: "압축 파일"
+  th: "ไฟล์บีบอัด"
 
 offline.drives:
   en: "Offline drives"
@@ -649,6 +702,7 @@ offline.drives:
   ru: "Офлайн-диски"
   fr: "Lecteurs hors ligne"
   ko: "오프라인 드라이브"
+  th: "ไดรฟ์ออฟไลน์"
 
 offline.save_snapshot:
   en: "Save offline snapshot"
@@ -661,6 +715,7 @@ offline.save_snapshot:
   ru: "Сохранить офлайн-снимок"
   fr: "Enregistrer un instantané hors ligne"
   ko: "오프라인 스냅샷 저장"
+  th: "บันทึกสแนปช็อตออฟไลน์"
 
 offline.snapshot_saved:
   en: "Saved offline snapshot of %{name} (%{files} files)"
@@ -673,6 +728,7 @@ offline.snapshot_saved:
   ru: "Снимок %{name} сохранён (файлов: %{files})"
   fr: "Instantané de %{name} enregistré (%{files} fichiers)"
   ko: "%{name} 오프라인 스냅샷 저장됨 (파일 %{files}개)"
+  th: "บันทึกสแนปช็อตออฟไลน์ของ %{name} แล้ว (%{files} ไฟล์)"
 
 offline.snapshot_failed:
   en: "Could not save offline snapshot: %{error}"
@@ -685,6 +741,7 @@ offline.snapshot_failed:
   ru: "Не удалось сохранить снимок: %{error}"
   fr: "Impossible d'enregistrer l'instantané : %{error}"
   ko: "오프라인 스냅샷을 저장하지 못했습니다: %{error}"
+  th: "ไม่สามารถบันทึกสแนปช็อตออฟไลน์ได้: %{error}"
 
 offline.delete_snapshot:
   en: "Remove snapshot"
@@ -697,6 +754,7 @@ offline.delete_snapshot:
   ru: "Удалить снимок"
   fr: "Supprimer l'instantané"
   ko: "스냅샷 제거"
+  th: "ลบสแนปช็อต"
 
 offline.banner:
   en: "Offline snapshot of %{name} (%{files} files) — reconnect the drive to open files."
@@ -709,6 +767,7 @@ offline.banner:
   ru: "Офлайн-снимок %{name} (файлов: %{files}) — подключите диск, чтобы открыть файлы."
   fr: "Instantané hors ligne de %{name} (%{files} fichiers) — reconnectez le lecteur pour ouvrir les fichiers."
   ko: "%{name} 오프라인 스냅샷 (파일 %{files}개) — 파일을 열려면 드라이브를 다시 연결하세요."
+  th: "สแนปช็อตออฟไลน์ของ %{name} (%{files} ไฟล์) — เชื่อมต่อไดรฟ์อีกครั้งเพื่อเปิดไฟล์"
 
 offline.reconnect_notice:
   en: "Drive “%{name}” is offline. Reconnect it to open this file."
@@ -721,6 +780,7 @@ offline.reconnect_notice:
   ru: "Диск «%{name}» не подключён. Подключите его, чтобы открыть файл."
   fr: "Le lecteur « %{name} » est hors ligne. Reconnectez-le pour ouvrir ce fichier."
   ko: "드라이브 “%{name}”이(가) 오프라인입니다. 파일을 열려면 다시 연결하세요."
+  th: "ไดรฟ์ “%{name}” ออฟไลน์อยู่ เชื่อมต่ออีกครั้งเพื่อเปิดไฟล์นี้"
 
 offline.search_placeholder:
   en: "Search inside %{name}…"
@@ -733,6 +793,7 @@ offline.search_placeholder:
   ru: "Поиск в %{name}…"
   fr: "Rechercher dans %{name}…"
   ko: "%{name} 내 검색…"
+  th: "ค้นหาใน %{name}…"
 
 offline.badge:
   en: "Offline"
@@ -745,6 +806,7 @@ offline.badge:
   ru: "Офлайн"
   fr: "Hors ligne"
   ko: "오프라인"
+  th: "ออฟไลน์"
 
 offline.include_in_search:
   en: "Include offline drives"
@@ -757,6 +819,7 @@ offline.include_in_search:
   ru: "Искать на офлайн-дисках"
   fr: "Inclure les lecteurs hors ligne"
   ko: "오프라인 드라이브 포함"
+  th: "รวมไดรฟ์ออฟไลน์"
 
 catalog.existing_tags:
   en: "Existing tags"
@@ -769,6 +832,7 @@ catalog.existing_tags:
   ru: "Существующие теги"
   fr: "Étiquettes existantes"
   ko: "기존 태그"
+  th: "แท็กที่มีอยู่"
 
 catalog.create_new_tag:
   en: "Or create a new tag"
@@ -781,6 +845,7 @@ catalog.create_new_tag:
   ru: "Или создать новый тег"
   fr: "Ou créer une nouvelle étiquette"
   ko: "또는 새 태그 만들기"
+  th: "หรือสร้างแท็กใหม่"
 
 catalog.preset_design_7d:
   en: "Design 7d"
@@ -793,6 +858,7 @@ catalog.preset_design_7d:
   ru: "Дизайн 7д"
   fr: "Design 7j"
   ko: "디자인 7일"
+  th: "งานออกแบบ 7 วัน"
 
 catalog.preset_images_5mb:
   en: "Images >5MB"
@@ -805,6 +871,7 @@ catalog.preset_images_5mb:
   ru: "Изображения >5МБ"
   fr: "Images >5Mo"
   ko: "이미지 >5MB"
+  th: "รูปภาพ >5MB"
 
 catalog.preset_pdfs:
   en: "PDFs"
@@ -817,6 +884,7 @@ catalog.preset_pdfs:
   ru: "PDF"
   fr: "PDF"
   ko: "PDF"
+  th: "PDF"
 
 catalog.index_disabled_hint:
   en: "This PC search index is turned off. Enable indexing in Settings to populate whole-PC smart folders."
@@ -829,6 +897,7 @@ catalog.index_disabled_hint:
   ru: "Индекс поиска «Этот компьютер» отключён. Включите индексацию в настройках для умных папок по всему ПК."
   fr: "L’index de recherche « Ce PC » est désactivé. Activez-le dans les Paramètres pour les dossiers intelligents globaux."
   ko: "이 PC 검색 인덱스가 꺼져 있습니다. 전체 PC 스마트 폴더를 보려면 설정에서 인덱싱을 켜세요."
+  th: "ดัชนีการค้นหาของพีซีนี้ปิดอยู่ เปิดการทำดัชนีในการตั้งค่าเพื่อแสดงโฟลเดอร์อัจฉริยะทั้งเครื่อง"
 
 dedup.recycle_partial_error:
   en: "Could not move %{count} item(s) to the Recycle Bin (in use or access denied)."
@@ -841,6 +910,7 @@ dedup.recycle_partial_error:
   ru: "Не удалось переместить %{count} элемент(ов) в корзину (заняты или нет доступа)."
   fr: "Impossible de déplacer %{count} élément(s) vers la Corbeille (en cours d’utilisation ou accès refusé)."
   ko: "%{count}개 항목을 휴지통으로 이동할 수 없습니다(사용 중이거나 액세스 거부됨)."
+  th: "ไม่สามารถย้าย %{count} รายการไปยังถังรีไซเคิลได้ (กำลังใช้งานหรือถูกปฏิเสธการเข้าถึง)"
 
 catalog.loading:
   en: "Loading…"
@@ -853,6 +923,7 @@ catalog.loading:
   ru: "Загрузка…"
   fr: "Chargement…"
   ko: "불러오는 중…"
+  th: "กำลังโหลด…"
 
 catalog.items_count:
   en: "%{count} items"
@@ -865,6 +936,7 @@ catalog.items_count:
   ru: "Элементов: %{count}"
   fr: "%{count} éléments"
   ko: "%{count}개 항목"
+  th: "%{count} รายการ"
 
 access.catalog_tags:
   en: "G"
@@ -877,6 +949,7 @@ access.catalog_tags:
   ru: "G"
   fr: "G"
   ko: "G"
+  th: "G"
 
 access.catalog_note:
   en: "N"
@@ -889,6 +962,7 @@ access.catalog_note:
   ru: "N"
   fr: "N"
   ko: "N"
+  th: "N"
 
 access.catalog_collection:
   en: "W"
@@ -901,6 +975,7 @@ access.catalog_collection:
   ru: "W"
   fr: "W"
   ko: "W"
+  th: "W"
 
 access.catalog_dups:
   en: "U"
@@ -913,6 +988,7 @@ access.catalog_dups:
   ru: "U"
   fr: "U"
   ko: "U"
+  th: "U"
 
 access.offline_snapshot:
   en: "V"
@@ -925,3 +1001,4 @@ access.offline_snapshot:
   ru: "V"
   fr: "V"
   ko: "V"
+  th: "V"

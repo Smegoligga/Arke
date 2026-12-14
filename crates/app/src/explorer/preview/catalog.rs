@@ -10,6 +10,24 @@ use rust_i18n::t;
 use super::{IMAGE_SIDE, Preview, PreviewBody, PreviewData, PreviewEvent, PreviewPane};
 use crate::theme;
 
+/// Appends PSD/PSB dimensions (when not already shown) and color-mode summary to preview details.
+pub(super) fn push_design_details(
+    rows: &mut Vec<(String, String)>,
+    design: Option<&arke_core::design::PsdInfo>,
+    pixel_size_shown: bool,
+) {
+    let Some(psd) = design else {
+        return;
+    };
+    if !pixel_size_shown {
+        rows.push((
+            t!("preview.dimensions").to_string(),
+            format!("{} × {}", psd.width, psd.height),
+        ));
+    }
+    rows.push((t!("inspect.color_mode").to_string(), psd.summary()));
+}
+
 /// Wraps a decoded thumbnail with its dominant color palette and optional PSD header metadata.
 pub(super) fn picture_data_with_design(
     picture: arke_core::thumbs::Thumbnail,
@@ -265,7 +283,7 @@ impl PreviewPane {
                     .text_color(subtle)
                     .child(
                         gpui::svg()
-                            .path(crate::assets::Icon::FtText.path())
+                            .path(crate::assets::Icon::PageLine.path())
                             .size(crate::theme::scaled_px(14.))
                             .flex_none()
                             .text_color(subtle),

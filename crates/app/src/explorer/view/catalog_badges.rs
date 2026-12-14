@@ -45,7 +45,7 @@ impl Explorer {
                 .when(summary.has_note, |d| {
                     d.child(
                         gpui::svg()
-                            .path(crate::assets::Icon::FtText.path())
+                            .path(crate::assets::Icon::PageLine.path())
                             .size(theme::icon_sm())
                             .flex_none()
                             .text_color(theme::text_subtle()),
