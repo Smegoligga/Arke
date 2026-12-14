@@ -1,9 +1,12 @@
 //! Build script for `arke-dialog`: captures the commit hash for `dialog.log` and embeds a
 //! `VERSIONINFO` resource into the `cdylib` (`arke_dialog.dll`) only.
 
-#![expect(
-    clippy::panic,
-    reason = "A failing build script should stop the build with the reason"
+#![cfg_attr(
+    windows,
+    expect(
+        clippy::panic,
+        reason = "A failing build script should stop the build with the reason"
+    )
 )]
 
 fn main() {

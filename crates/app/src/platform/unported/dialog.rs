@@ -1,16 +1,11 @@
 //! Windows Open / Save dialog replacement stand-ins on non-Windows targets.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use crate::platform::types::WindowRef;
 
 /// Whether the Windows dialog proxy DLL is bundled: never off Windows.
 pub(crate) const fn dll_available() -> bool {
-    false
-}
-
-/// Whether Windows' Open/Save COM registration routes to `exe`: false off Windows.
-pub(crate) fn handled_by_this_exe(_exe: &Path) -> bool {
     false
 }
 

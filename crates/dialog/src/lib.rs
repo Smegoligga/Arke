@@ -9,11 +9,11 @@
 
 #![cfg_attr(
     test,
-    expect(
-        clippy::unwrap_used,
-        clippy::expect_used,
-        reason = "a failing test should stop right there"
-    )
+    expect(clippy::unwrap_used, reason = "a failing test should stop right there")
+)]
+#![cfg_attr(
+    all(test, windows),
+    expect(clippy::expect_used, reason = "a failing test should stop right there")
 )]
 
 /// Wire protocol types and pure helpers shared with `arke-app`.

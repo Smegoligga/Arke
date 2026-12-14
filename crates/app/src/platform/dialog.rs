@@ -4,8 +4,8 @@
 // Registration of `arke_dialog.dll` under HKCU\Software\Classes\CLSID.
 #[cfg(not(windows))]
 pub(crate) use super::port::dialog::{
-    describe_registration, dialog_log_path, dll_available, handled_by_this_exe, restore_default,
-    startup_check, sync, windows_apps_path,
+    describe_registration, dialog_log_path, dll_available, restore_default, startup_check, sync,
+    windows_apps_path,
 };
 #[cfg(windows)]
 pub(crate) use super::windows::dialog_reg::{

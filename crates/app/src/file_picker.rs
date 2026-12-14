@@ -2433,11 +2433,12 @@ mod tests {
 
     #[test]
     fn save_target_validation_rejects_illegal_names() {
-        assert!(valid_save_target(Path::new(r"C:\Docs\report.pdf")));
-        assert!(!valid_save_target(Path::new(r"C:\Docs\a:b.pdf")));
-        assert!(!valid_save_target(Path::new(r"C:\Docs\bad?.txt")));
-        assert!(!valid_save_target(Path::new(r"C:\Docs\trailing.")));
-        assert!(!valid_save_target(Path::new(r"C:\Docs\trailing ")));
+        let docs = Path::new("Docs");
+        assert!(valid_save_target(&docs.join("report.pdf")));
+        assert!(!valid_save_target(&docs.join("foo:bar.pdf")));
+        assert!(!valid_save_target(&docs.join("bad?.txt")));
+        assert!(!valid_save_target(&docs.join("trailing.")));
+        assert!(!valid_save_target(&docs.join("trailing ")));
     }
 
     #[test]
