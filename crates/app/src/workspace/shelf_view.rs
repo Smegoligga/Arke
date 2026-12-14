@@ -256,13 +256,10 @@ impl Sidebar {
                     .justify_center()
                     .child(glyph),
             )
-            .child(
-                svg()
-                    .path(Icon::Shelf.path())
-                    .size(theme::icon())
-                    .flex_none()
-                    .text_color(theme::text_muted()),
-            )
+            .child(crate::place_icons::icon(
+                crate::place_art::PlaceArt::Shelf,
+                theme::icon(),
+            ))
             .child(
                 div()
                     .flex_1()

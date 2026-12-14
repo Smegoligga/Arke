@@ -61,6 +61,9 @@ pub(crate) fn tinted(icon: Icon, size: Pixels, color: impl Into<Hsla>) -> AnyEle
     if icon == Icon::Folder {
         return crate::explorer::kind_icon(FileKind::Folder, size);
     }
+    if let Some(el) = crate::place_icons::for_icon(icon, size) {
+        return el;
+    }
     let layer = |icon: Icon, color: Hsla| {
         svg()
             .absolute()

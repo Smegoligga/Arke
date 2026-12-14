@@ -206,20 +206,25 @@ impl Sidebar {
             .collections()
             .iter()
             .map(|col| {
-                let (icon, count, can_drop) = match &col.kind {
-                    CollectionKind::Manual { items } => (Icon::Folder, Some(items.len()), true),
-                    CollectionKind::Smart { .. } => (Icon::Search, None, false),
+                let (art, count, can_drop) = match &col.kind {
+                    CollectionKind::Manual { items } => (
+                        crate::place_art::PlaceArt::CollectionManual,
+                        Some(items.len()),
+                        true,
+                    ),
+                    CollectionKind::Smart { .. } => {
+                        (crate::place_art::PlaceArt::CollectionSmart, None, false)
+                    }
                 };
-                (col.id, col.name.clone(), col.color, icon, count, can_drop)
+                (col.id, col.name.clone(), col.color, art, count, can_drop)
             })
             .collect();
-        for (col_id, col_name, color, icon, count, can_drop) in rows {
-            let lead = svg()
-                .path(icon.path())
-                .size(theme::icon())
-                .flex_none()
-                .text_color(theme::tag_dot(color.key()))
-                .into_any_element();
+        for (col_id, col_name, color, art, count, can_drop) in rows {
+            let lead = crate::place_icons::icon_toned(
+                art,
+                crate::place_art::PlaceTone::from_tag_key(color.key()),
+                theme::icon(),
+            );
             out.push(catalog_item_row(
                 ("sidebar-col", col_id.0),
                 SharedString::from(format!("sidebar-col-grp-{}", col_id.0)),
@@ -274,12 +279,8 @@ impl Sidebar {
             .collect();
         for (ix, (vol_id, label)) in rows.into_iter().enumerate() {
             let del_id = vol_id.clone();
-            let lead = svg()
-                .path(Icon::Drive.path())
-                .size(theme::icon())
-                .flex_none()
-                .text_color(theme::text_muted())
-                .into_any_element();
+            let lead =
+                crate::place_icons::icon(crate::place_art::PlaceArt::OfflineDrive, theme::icon());
             out.push(catalog_item_row(
                 ("sidebar-offline", ix),
                 SharedString::from(format!("sidebar-offline-grp-{ix}")),
@@ -326,13 +327,10 @@ impl Sidebar {
                         ws.open_dedup_page(root, false, window, cx);
                     });
                 }))
-                .child(
-                    svg()
-                        .path(Icon::Copy.path())
-                        .size(theme::icon())
-                        .flex_none()
-                        .text_color(theme::text_muted()),
-                )
+                .child(crate::place_icons::icon(
+                    crate::place_art::PlaceArt::Duplicates,
+                    theme::icon(),
+                ))
                 .child(
                     div()
                         .flex_1()

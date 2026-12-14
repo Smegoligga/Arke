@@ -185,14 +185,21 @@ pub(super) fn section_label(
         .text_size(theme::fs_14())
         .font_weight(theme::FW_STRONG)
         .text_color(theme::text())
-        .child(
-            svg()
+        .child(match crate::place_icons::for_section_header(id, icon, theme::icon()) {
+            Some(art) => div()
+                .debug_selector(move || format!("{id}-icon"))
+                .size(theme::icon())
+                .flex_none()
+                .child(art)
+                .into_any_element(),
+            None => svg()
                 .debug_selector(move || format!("{id}-icon"))
                 .path(icon.path())
                 .flex_none()
                 .size(theme::icon())
-                .text_color(theme::text_muted()),
-        )
+                .text_color(theme::text_muted())
+                .into_any_element(),
+        })
         .child(text)
 }
 

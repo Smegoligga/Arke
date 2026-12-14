@@ -125,6 +125,9 @@ fn rail_button(
 }
 
 fn icon(icon: Icon, selected: bool) -> AnyElement {
+    if let Some(el) = crate::place_icons::for_icon(icon, theme::icon()) {
+        return el;
+    }
     svg()
         .path(icon.path())
         .size(theme::icon())

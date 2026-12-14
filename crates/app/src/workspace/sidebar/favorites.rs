@@ -7,7 +7,7 @@ use std::sync::Arc;
 use gpui::{
     AnimationExt, AnyElement, App, ClickEvent, Context, DragMoveEvent, Entity, FocusHandle,
     Focusable as _, MouseButton, MouseDownEvent, Pixels, SharedString, Subscription, Window, div,
-    prelude::*, svg,
+    prelude::*,
 };
 use rust_i18n::t;
 
@@ -520,13 +520,10 @@ impl Sidebar {
             .when(!open, |d| d.hover(|s| s.bg(theme::wash())))
             // Same width as a tree chevron, so the icon lines up with the folders above.
             .child(div().size(theme::s_20()).flex_none())
-            .child(
-                svg()
-                    .path(Icon::Trash.path())
-                    .size(theme::icon())
-                    .flex_none()
-                    .text_color(theme::text_muted()),
-            )
+            .child(crate::place_icons::icon(
+                crate::place_art::PlaceArt::RecycleBin,
+                theme::icon(),
+            ))
             .child(
                 div()
                     .flex_1()

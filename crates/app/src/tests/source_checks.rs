@@ -1295,6 +1295,11 @@ const NOT_DRAWN: &[(&str, &str)] = &[
          same picture",
     ),
     (
+        "place_icons.rs Drawn",
+        "sidebar and place icons already drawn, filled in as a view draws; the same art and tone \
+         always give the same picture",
+    ),
+    (
         "quick_access.rs DefaultFolders",
         "set as the places are read and read by the Favorites heading's menu as it opens",
     ),

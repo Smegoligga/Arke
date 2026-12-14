@@ -55,8 +55,8 @@ mod plural;
 
 // The design system and widgets live in arke-ui; they keep their paths here (`crate::theme`).
 use arke_ui::{
-    a11y, chrome, components, file_art, keynav, motion, popup, reorder, scrollbar, slider,
-    splitter, text_input, theme,
+    a11y, chrome, components, file_art, keynav, motion, place_art, popup, reorder, scrollbar,
+    slider, splitter, text_input, theme,
 };
 
 mod api;
@@ -113,6 +113,7 @@ mod page_filter;
 mod palette;
 // Where Arke keeps its files; part of the platform layer (`platform/src/paths.rs`)
 use platform::paths;
+mod place_icons;
 mod place_names;
 mod platform;
 mod prefs;
