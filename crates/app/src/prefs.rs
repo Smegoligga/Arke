@@ -25,6 +25,10 @@ static SHOW_EXTENSION: AtomicBool = AtomicBool::new(false);
 static SHOW_ATTRIBUTES: AtomicBool = AtomicBool::new(false);
 static SHOW_LINK_TARGET: AtomicBool = AtomicBool::new(false);
 static SHOW_DIMENSIONS: AtomicBool = AtomicBool::new(false);
+static SHOW_DATE_TAKEN: AtomicBool = AtomicBool::new(false);
+static SHOW_DURATION: AtomicBool = AtomicBool::new(false);
+static SHOW_BITRATE: AtomicBool = AtomicBool::new(false);
+static SHOW_CLOUD_STATUS: AtomicBool = AtomicBool::new(false);
 static SINGLE_CLICK: AtomicBool = AtomicBool::new(false);
 static POINT_TO_SELECT: AtomicBool = AtomicBool::new(true);
 /// Dragged column widths (px, 0 = default), in [`Col`] order
@@ -77,13 +81,21 @@ pub(crate) enum Col {
     LinkTarget,
     /// A picture's width and height ("4000 × 3000"), read from its header in the background.
     Dimensions,
+    /// EXIF capture date ("2026-12-14") for photos.
+    DateTaken,
+    /// Audio/video duration ("3:07", "1:02:03").
+    Duration,
+    /// Audio/video bitrate & frame rate ("4,500 kbps · 60 fps").
+    Bitrate,
+    /// Cloud sync status ("Online-only", "Available locally", "Syncing").
+    CloudStatus,
     /// The folder a search hit is in. Only search results have it: it isn't toggled or moved,
     /// but it is sized like the others.
     Location,
 }
 
 impl Col {
-    pub(crate) const ALL: [Self; 10] = [
+    pub(crate) const ALL: [Self; 14] = [
         Self::Name,
         Self::Modified,
         Self::Created,
@@ -93,12 +105,16 @@ impl Col {
         Self::Attributes,
         Self::LinkTarget,
         Self::Dimensions,
+        Self::DateTaken,
+        Self::Duration,
+        Self::Bitrate,
+        Self::CloudStatus,
         Self::Location,
     ];
 
     /// The columns after Name in their default order. Size comes last, where it has always been;
     /// the newer ones sit between Type and Size.
-    pub(crate) const MOVABLE: [Self; 8] = [
+    pub(crate) const MOVABLE: [Self; 12] = [
         Self::Modified,
         Self::Created,
         Self::Type,
@@ -106,6 +122,10 @@ impl Col {
         Self::Attributes,
         Self::LinkTarget,
         Self::Dimensions,
+        Self::DateTaken,
+        Self::Duration,
+        Self::Bitrate,
+        Self::CloudStatus,
         Self::Size,
     ];
 
@@ -125,6 +145,10 @@ impl Col {
             Self::Attributes => "attributes",
             Self::LinkTarget => "link_target",
             Self::Dimensions => "dimensions",
+            Self::DateTaken => "date_taken",
+            Self::Duration => "duration",
+            Self::Bitrate => "bitrate",
+            Self::CloudStatus => "cloud_status",
             Self::Location => "location",
         }
     }
@@ -146,6 +170,10 @@ impl Col {
             Self::Attributes => attributes_title(),
             Self::LinkTarget => t!("col.link_target"),
             Self::Dimensions => t!("col.dimensions"),
+            Self::DateTaken => t!("col.date_taken"),
+            Self::Duration => t!("col.duration"),
+            Self::Bitrate => t!("col.bitrate"),
+            Self::CloudStatus => t!("col.cloud_status"),
             Self::Location => t!("col.location"),
         }
     }
@@ -164,7 +192,12 @@ impl Col {
             Self::Extension => S::Extension,
             Self::Attributes => S::Attributes,
             Self::Dimensions => S::Dimensions,
-            Self::LinkTarget | Self::Location => return None,
+            Self::LinkTarget
+            | Self::DateTaken
+            | Self::Duration
+            | Self::Bitrate
+            | Self::CloudStatus
+            | Self::Location => return None,
         })
     }
 
@@ -180,6 +213,10 @@ impl Col {
             Self::Attributes => SHOW_ATTRIBUTES.load(Ordering::Relaxed),
             Self::LinkTarget => SHOW_LINK_TARGET.load(Ordering::Relaxed),
             Self::Dimensions => SHOW_DIMENSIONS.load(Ordering::Relaxed),
+            Self::DateTaken => SHOW_DATE_TAKEN.load(Ordering::Relaxed),
+            Self::Duration => SHOW_DURATION.load(Ordering::Relaxed),
+            Self::Bitrate => SHOW_BITRATE.load(Ordering::Relaxed),
+            Self::CloudStatus => SHOW_CLOUD_STATUS.load(Ordering::Relaxed),
             Self::Location => false,
         }
     }
@@ -196,6 +233,10 @@ impl Col {
             Self::Attributes => settings.show_attributes,
             Self::LinkTarget => settings.show_link_target,
             Self::Dimensions => settings.show_dimensions,
+            Self::DateTaken => settings.show_date_taken,
+            Self::Duration => settings.show_duration,
+            Self::Bitrate => settings.show_bitrate,
+            Self::CloudStatus => settings.show_cloud_status,
             Self::Location => false,
         }
     }
@@ -212,6 +253,10 @@ impl Col {
             Self::Attributes => &mut settings.show_attributes,
             Self::LinkTarget => &mut settings.show_link_target,
             Self::Dimensions => &mut settings.show_dimensions,
+            Self::DateTaken => &mut settings.show_date_taken,
+            Self::Duration => &mut settings.show_duration,
+            Self::Bitrate => &mut settings.show_bitrate,
+            Self::CloudStatus => &mut settings.show_cloud_status,
         })
     }
 
@@ -221,7 +266,7 @@ impl Col {
             // Full date-times are longer.
             // Scaled like every other column: at 150 % a fixed width was too narrow (#1304).
             Self::Modified | Self::Created if full_dates() => theme::scaled_px(180.),
-            Self::Modified | Self::Created => theme::col_modified(),
+            Self::Modified | Self::Created | Self::DateTaken => theme::col_modified(),
             Self::Type => theme::col_type(),
             Self::Size => theme::col_size(),
             Self::Extension => theme::col_extension(),
@@ -230,6 +275,8 @@ impl Col {
             Self::Attributes => theme::col_attributes(),
             Self::LinkTarget => theme::col_link_target(),
             Self::Dimensions => theme::col_dimensions(),
+            Self::Duration => theme::scaled_px(88.),
+            Self::Bitrate | Self::CloudStatus => theme::scaled_px(120.),
             Self::Location => theme::col_location(),
         }
     }
@@ -619,6 +666,10 @@ pub(crate) fn apply(settings: &Settings, cx: &mut App) {
         (&SHOW_ATTRIBUTES, settings.show_attributes),
         (&SHOW_LINK_TARGET, settings.show_link_target),
         (&SHOW_DIMENSIONS, settings.show_dimensions),
+        (&SHOW_DATE_TAKEN, settings.show_date_taken),
+        (&SHOW_DURATION, settings.show_duration),
+        (&SHOW_BITRATE, settings.show_bitrate),
+        (&SHOW_CLOUD_STATUS, settings.show_cloud_status),
     ] {
         changed |= slot.swap(value, Ordering::Relaxed) != value;
     }
@@ -752,6 +803,10 @@ mod tests {
                 Col::Attributes,
                 Col::LinkTarget,
                 Col::Dimensions,
+                Col::DateTaken,
+                Col::Duration,
+                Col::Bitrate,
+                Col::CloudStatus,
                 Col::Modified,
                 Col::Created,
             ]

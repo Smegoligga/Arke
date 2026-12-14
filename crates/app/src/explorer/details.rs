@@ -711,6 +711,10 @@ impl Explorer {
                 _ => px(0.),
             },
             Col::Dimensions => text_w(&self.dimensions_text(entry), theme::fs_12()),
+            Col::DateTaken => text_w(&self.date_taken_text(entry), theme::fs_12()),
+            Col::Duration => text_w(&self.duration_text(entry), theme::fs_12()),
+            Col::Bitrate => text_w(&self.bitrate_text(entry), theme::fs_12()),
+            Col::CloudStatus => text_w(&self.cloud_status_text(entry), theme::fs_12()),
             // Only search results have it.
             Col::Location => px(0.),
         }
@@ -800,6 +804,10 @@ impl Explorer {
                     Col::Attributes => text_cell(col, width, entry.attributes_shown()),
                     Col::LinkTarget => self.link_target_cell(entry, width),
                     Col::Dimensions => text_cell(col, width, self.dimensions_text(entry)),
+                    Col::DateTaken => text_cell(col, width, self.date_taken_text(entry)),
+                    Col::Duration => text_cell(col, width, self.duration_text(entry)),
+                    Col::Bitrate => text_cell(col, width, self.bitrate_text(entry)),
+                    Col::CloudStatus => text_cell(col, width, self.cloud_status_text(entry)),
                     // Never listed after Name (Location only exists in search results).
                     Col::Name | Col::Location => div().into_any_element(),
                 }

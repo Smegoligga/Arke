@@ -678,7 +678,23 @@ impl Explorer {
         }
     }
 
-    /// Ctrl+Enter: opens the folder under the cursor in a new tab.
+    /// If `path` is a browsable local archive file (outside picker mode, with `browse_archives`
+    /// enabled), returns its virtual `archive://` root path.
+    pub(super) fn browsable_archive_root(&self, path: &Path, cx: &App) -> Option<PathBuf> {
+        if self.picker_mode.is_active()
+            || arke_core::remote::is_remote(path)
+            || arke_core::archive_path::is_archive_path(path)
+            || !crate::settings::SettingsStore::try_global(cx)
+                .is_none_or(|s| s.read(cx).settings.browse_archives)
+        {
+            return None;
+        }
+        let name = path.file_name()?.to_string_lossy();
+        arke_core::archive::archive_kind(&name)?;
+        Some(arke_core::archive_path::ArchivePath::root(path).to_path())
+    }
+
+    /// Ctrl+Enter: opens the folder (or browsable archive) under the cursor in a new tab.
     pub(super) fn open_in_new_tab(
         &mut self,
         _: &OpenInNewTab,
@@ -686,16 +702,24 @@ impl Explorer {
         cx: &mut Context<Self>,
     ) {
         if let Some(ix) = self.current_cursor()
-            && let Some((path, true)) = self.path_at(ix)
+            && let Some((path, is_dir)) = self.path_at(ix)
         {
-            cx.emit(ExplorerEvent::OpenInNewTab {
-                path,
-                activate: true,
-            });
+            let target = if is_dir {
+                Some(path)
+            } else {
+                self.browsable_archive_root(&path, cx)
+            };
+            if let Some(path) = target {
+                cx.emit(ExplorerEvent::OpenInNewTab {
+                    path,
+                    activate: true,
+                });
+            }
         }
     }
 
-    /// "Open in split pane": the folder under the cursor opens beside this one.
+    /// "Open in split pane": the folder (or browsable archive) under the cursor opens beside this
+    /// one.
     pub(super) fn open_in_split(
         &mut self,
         _: &OpenInSplit,
@@ -703,9 +727,16 @@ impl Explorer {
         cx: &mut Context<Self>,
     ) {
         if let Some(ix) = self.current_cursor()
-            && let Some((path, true)) = self.path_at(ix)
+            && let Some((path, is_dir)) = self.path_at(ix)
         {
-            cx.emit(ExplorerEvent::OpenInSplit { path });
+            let target = if is_dir {
+                Some(path)
+            } else {
+                self.browsable_archive_root(&path, cx)
+            };
+            if let Some(path) = target {
+                cx.emit(ExplorerEvent::OpenInSplit { path });
+            }
         }
     }
 
@@ -768,6 +799,31 @@ impl Explorer {
         }
         if is_dir {
             self.navigate(path, NavKind::New, cx);
+        } else if let Some(archive_root) = self.browsable_archive_root(&path, cx) {
+            self.navigate(archive_root, NavKind::New, cx);
+        } else if !self.picker_mode.is_active() && arke_core::win_library::is_library_file(&path) {
+            let tx = self.events_tx.clone();
+            let shell = Arc::clone(&self.services.shell);
+            spawn_thread(
+                "open-win-library",
+                move || match arke_core::win_library::resolve_library(
+                    &path,
+                    &crate::platform::sys::resolve_known_folder_guid,
+                ) {
+                    Ok(lib) if lib.folders.len() == 1 => {
+                        let _ = tx.send(AppEvent::OpenFolder(lib.folders[0].clone()));
+                    }
+                    Ok(lib) if !lib.folders.is_empty() => {
+                        let _ = tx.send(AppEvent::OpenLibrary {
+                            name: lib.name,
+                            folders: lib.folders,
+                        });
+                    }
+                    _ => {
+                        let _ = shell.open(&path, None);
+                    }
+                },
+            );
         } else if self.picker_mode.is_active() {
             if path
                 .extension()

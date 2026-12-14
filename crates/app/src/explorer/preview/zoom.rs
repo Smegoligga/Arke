@@ -165,13 +165,19 @@ impl PreviewPane {
     pub(super) fn toggle_zoom(&mut self, at: Point<Pixels>, scale: f32, cx: &mut Context<Self>) {
         let Some(Preview {
             path,
-            body: PreviewBody::Image { width, height, .. },
+            body:
+                PreviewBody::Image {
+                    width,
+                    height,
+                    plugin,
+                    ..
+                },
             ..
         }) = &self.preview
         else {
             return;
         };
-        let (width, height, path) = (*width, *height, path.clone());
+        let (width, height, path, is_plugin) = (*width, *height, path.clone(), plugin.is_some());
         if self.previewer.zoom.on {
             self.previewer.zoom.on = false;
             cx.notify();
@@ -189,7 +195,9 @@ impl PreviewPane {
         self.previewer.zoom.pan = clamp_pan(pan, content, view.size);
         self.previewer.zoom.on = true;
         self.previewer.zoom.scale = 1.;
-        self.load_full_image(path, width, height);
+        if !is_plugin {
+            self.load_full_image(path, width, height);
+        }
         cx.notify();
     }
 
@@ -204,13 +212,19 @@ impl PreviewPane {
     ) {
         let Some(Preview {
             path,
-            body: PreviewBody::Image { width, height, .. },
+            body:
+                PreviewBody::Image {
+                    width,
+                    height,
+                    plugin,
+                    ..
+                },
             ..
         }) = &self.preview
         else {
             return;
         };
-        let (width, height, path) = (*width, *height, path.clone());
+        let (width, height, path, is_plugin) = (*width, *height, path.clone(), plugin.is_some());
         let view = self.previewer.zoom.view.get();
         if view.size.width <= px(0.) || notches == 0. {
             return;
@@ -247,7 +261,9 @@ impl PreviewPane {
         self.previewer.zoom.pan = clamp_pan(pan, content, view.size);
         self.previewer.zoom.scale = next;
         self.previewer.zoom.on = true;
-        self.load_full_image(path, width, height);
+        if !is_plugin {
+            self.load_full_image(path, width, height);
+        }
         cx.notify();
     }
 
@@ -430,6 +446,9 @@ impl PreviewPane {
                 u32::try_from(view.deck.slides.len()).unwrap_or(u32::MAX),
                 true,
             ),
+            Some(PreviewBody::Image {
+                plugin: Some(view), ..
+            }) if !self.previewer.zoom.on => (view.pages, false),
             _ => return false,
         };
         if pages < 2 || delta.y == px(0.) {
@@ -472,13 +491,16 @@ impl PreviewPane {
         true
     }
 
-    /// The PDF page or slide Quick Look shows (or is about to).
+    /// The PDF page, slide, or plugin page Quick Look shows (or is about to).
     pub(super) fn look_page(&self) -> Option<usize> {
         match self.preview.as_ref().map(|p| &p.body) {
             Some(PreviewBody::Pdf(view)) => {
                 Some(view.pending.map_or(view.page, |(page, _)| page) as usize)
             }
             Some(PreviewBody::Slides(view)) => Some(view.page),
+            Some(PreviewBody::Image {
+                plugin: Some(view), ..
+            }) => Some(view.pending_page.unwrap_or(view.page) as usize),
             _ => None,
         }
     }

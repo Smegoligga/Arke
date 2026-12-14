@@ -74,6 +74,9 @@ jobs:
       - name: add ARM64 target
         if: matrix.arch == 'arm64'
         run: rustup target add aarch64-pc-windows-msvc
+      - name: add 32-bit x86 target for WOW64 dialog proxy
+        if: matrix.arch == 'x64'
+        run: rustup target add i686-pc-windows-msvc
       - name: tag matches the version
         id: version
         shell: bash
@@ -93,6 +96,21 @@ jobs:
           if [ -n "$NUMBER" ]; then args+=(--number "$NUMBER"); fi
           cargo xtask build "${args[@]}"
           ls -l dist
+      - name: build Arke Design Preview plugin
+        shell: bash
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          if [ "$ARCH" = "arm64" ]; then
+            TARGET="aarch64-pc-windows-msvc"
+          else
+            TARGET="x86_64-pc-windows-msvc"
+          fi
+          cargo build --locked --release -p arke-design-preview --target "$TARGET" --target-dir target/dist
+          out="dist/Arke-Design-Preview-${ARCH}.exe"
+          cp "target/dist/${TARGET}/release/arke-design-preview.exe" "$out"
+          sha256sum "$out" | sed "s|dist/||" > "${out}.sha256"
+          ls -l "$out" "${out}.sha256"
       # The shipped exe's size budget (perf.yml gates a thin-LTO build of pull requests against its
       # own). A warning, not a failure: a tag's release shouldn't stop on this.
       - name: exe size budget
@@ -290,3 +308,14 @@ jobs:
           args=("$CHANNEL")
           if [ -n "$NUMBER" ]; then args+=(--number "$NUMBER"); fi
           xtask-bin/xtask.exe publish "${args[@]}" --prebuilt
+      - name: upload optional preview plugin assets
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          shopt -s nullglob
+          assets=(dist/Arke-Design-Preview-*.exe dist/Arke-Design-Preview-*.exe.sha256)
+          if [ "${#assets[@]}" -gt 0 ]; then
+            gh release upload "$TAG" "${assets[@]}" --clobber
+          fi

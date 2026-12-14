@@ -45,7 +45,7 @@ impl Explorer {
             self.localized.names.clear();
         }
         self.localized.at = Some(at.clone());
-        if arke_core::remote::is_remote(&at.0) {
+        if arke_core::remote::is_remote(&at.0) || arke_core::archive_path::is_archive_path(&at.0) {
             self.localized.names.clear();
             return;
         }

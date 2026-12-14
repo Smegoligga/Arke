@@ -79,6 +79,78 @@ pub(super) fn dialog_preview_pane(p: &Page<'_>, _: &mut Context<SettingsPanel>) 
     ))
 }
 
+/// Probes `HKLM` once off the UI thread when Settings opens so the Admin toggle reflects reality.
+pub(super) fn probe_machine_state(cx: &mut Context<SettingsPanel>) {
+    if crate::paths::is_portable() {
+        return;
+    }
+    let (tx, rx) = flume::bounded(1);
+    crate::explorer::spawn_thread("dialog-hklm-check", move || {
+        let _ = tx.send(crate::platform::dialog::is_machine_enabled());
+    });
+    cx.spawn(async move |this, cx| {
+        if let Ok(on) = rx.recv_async().await {
+            let _ = this.update(cx, |panel, cx| {
+                if panel.dialog_machine_enabled != on {
+                    panel.dialog_machine_enabled = on;
+                    cx.notify();
+                }
+            });
+        }
+    })
+    .detach();
+}
+
+/// Opt-in machine-wide (`HKLM`) dialog registration for Administrator apps (UAC).
+pub(super) fn dialog_admin_apps(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> AnyElement {
+    let enabled = p.panel.dialog_machine_enabled;
+    let label = if enabled {
+        t!("dialog_admin.disable")
+    } else {
+        t!("dialog_admin.enable")
+    };
+    let desc = if enabled {
+        t!("dialog_admin.desc_on")
+    } else {
+        t!("dialog_admin.desc_off")
+    };
+    let btn = Button::new("dialog-admin-toggle", label.to_string())
+        .in_row()
+        .key_stop()
+        .disabled(p.panel.dialog_machine_pending)
+        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+            if this.dialog_machine_pending {
+                return;
+            }
+            this.dialog_machine_pending = true;
+            cx.notify();
+            let target = !enabled;
+            let (tx, rx) = flume::bounded(1);
+            crate::explorer::spawn_thread("dialog-hklm-uac", move || {
+                if let Err(err) = crate::platform::dialog::launch_elevated_machine_toggle(target) {
+                    log::info!("dialog HKLM toggle did not complete: {err}");
+                }
+                let _ = tx.send(crate::platform::dialog::is_machine_enabled());
+            });
+            cx.spawn(async move |this, cx| {
+                let now = rx.recv_async().await.ok();
+                let _ = this.update(cx, |panel, cx| {
+                    panel.dialog_machine_pending = false;
+                    if let Some(now) = now {
+                        panel.dialog_machine_enabled = now;
+                    }
+                    cx.notify();
+                });
+            })
+            .detach();
+        }));
+    unless_portable(sub_row_with(
+        t!("dialog_admin.title"),
+        Some(desc),
+        btn.into_any_element(),
+    ))
+}
+
 /// Apps that keep Windows' own Open/Save file dialog instead of Arke.
 pub(super) fn dialog_excluded_apps(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> AnyElement {
     let add_box = div()

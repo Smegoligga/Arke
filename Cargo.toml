@@ -16,13 +16,14 @@ members = [
     "tools/genfiles",
     "tools/genicon",
     "tools/xtask",
+    "plugins/design-preview",
 ]
 default-members = ["crates/app", "crates/dialog", "crates/indexd"]
 # Patched copies of upstream crates (see third_party/README.md), not workspace members.
 exclude = ["third_party"]
 
 [workspace.package]
-version = "0.13.0"
+version = "0.13.1"
 edition = "2024"
 rust-version = "1.100"
 license = "AGPL-3.0-only"

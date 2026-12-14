@@ -96,78 +96,123 @@ fn undo_with(
         ),
         Undo::PutBack(items) => {
             let _com = Com::init()?;
-            // SAFETY: COM is initialized on this thread.
-            let fo: IFileOperation = unsafe { CoCreateInstance(&FileOperation, None, CLSCTX_ALL) }?;
-            let mut queued = 0usize;
             let mut refused = Vec::new();
-            // Told to the shell after the loop, or if it stops early on an error.
-            let mut direct = shell_notify::Pending::default();
-            for item in items {
-                if put_back_directly(item, &mut refused, &mut direct) {
+            let mut final_result = Ok(OpOutcome::Done);
+            for wave in put_back_waves(items) {
+                // SAFETY: COM is initialized on this thread.
+                let fo: IFileOperation =
+                    unsafe { CoCreateInstance(&FileOperation, None, CLSCTX_ALL) }?;
+                let mut queued = 0usize;
+                // Told to the shell after the wave, or if it stops early on an error.
+                let mut direct = shell_notify::Pending::default();
+                for item in wave {
+                    if put_back_directly(item, &mut refused, &mut direct) {
+                        continue;
+                    }
+                    queued += 1;
+                    let w = wide(long_path::shell_form(Path::new(&item.now)).as_os_str());
+                    // SAFETY: w is a NUL-terminated wide string that outlives the call.
+                    let now = unsafe {
+                        SHCreateItemFromParsingName::<_, _, IShellItem>(PCWSTR(w.as_ptr()), None)
+                    }
+                    .map_err(|e| {
+                        log::warn!("undo: {} can't be found: {e}", item.now);
+                        PlatformError::Missing {
+                            name: item.name.clone(),
+                        }
+                    })?;
+                    // A move that merged a folder into one of the same name moved its items one by
+                    // one and removed the folder they were in: it comes back for them.
+                    if let Err(error) = shell_notify::make_folders(&item.parent) {
+                        log::warn!("undo: {} can't be made: {error}", item.parent.display());
+                    }
+                    let name = wide(&item.name);
+                    // SAFETY: valid interfaces and a live wide string; no per-item sink.
+                    unsafe {
+                        fo.MoveItem(
+                            &now,
+                            &shell_item(&item.parent)?,
+                            PCWSTR(name.as_ptr()),
+                            None,
+                        )
+                    }?;
+                }
+                // What went back here is done: the engine tells the shell about the rest itself.
+                drop(direct);
+                if queued == 0 {
+                    if !refused.is_empty() {
+                        break;
+                    }
                     continue;
                 }
-                queued += 1;
-                let w = wide(long_path::shell_form(Path::new(&item.now)).as_os_str());
-                // SAFETY: w is a NUL-terminated wide string that outlives the call.
-                let now = unsafe {
-                    SHCreateItemFromParsingName::<_, _, IShellItem>(PCWSTR(w.as_ptr()), None)
+                let cookie = sink.and_then(|sink| {
+                    // SAFETY: valid interfaces; the sink stays registered until Unadvise below.
+                    unsafe { fo.Advise(sink) }
+                        .inspect_err(|e| {
+                            log::warn!("copy engine didn't take the progress sink: {e}");
+                        })
+                        .ok()
+                });
+                // With Arke's sink, which refuses any old name that is taken now, a name taken in the
+                // moment after its look gets a new one instead of a question. Without it Windows asks
+                // as it always did, but only where its window is shown: with Arke's progress
+                // (`FOF_SILENT`) the engine would wait on a question nobody sees (#642), so the name
+                // is renamed then too.
+                let flags = if cookie.is_some() || HIDE_PROGRESS.get() {
+                    FOF_RENAMEONCOLLISION | FOF_NOCONFIRMMKDIR
+                } else {
+                    FILEOPERATION_FLAGS(0)
+                };
+                // SAFETY: COM is initialized on this thread and fo was created on it.
+                final_result = unsafe { finish(&fo, flags, owner, silent, false) };
+                if let Some(cookie) = cookie {
+                    // The operation is over and fo is released right after, sink and all: nothing to
+                    // do if this fails.
+                    // SAFETY: the cookie came from Advise on this operation.
+                    let _ = unsafe { fo.Unadvise(cookie) };
                 }
-                .map_err(|e| {
-                    log::warn!("undo: {} can't be found: {e}", item.now);
-                    PlatformError::Missing {
-                        name: item.name.clone(),
-                    }
-                })?;
-                // A move that merged a folder into one of the same name moved its items one by
-                // one and removed the folder they were in: it comes back for them.
-                if let Err(error) = shell_notify::make_folders(&item.parent) {
-                    log::warn!("undo: {} can't be made: {error}", item.parent.display());
+                if final_result.is_err()
+                    || matches!(final_result, Ok(OpOutcome::Cancelled))
+                    || !refused.is_empty()
+                {
+                    break;
                 }
-                let name = wide(&item.name);
-                // SAFETY: valid interfaces and a live wide string; no per-item sink.
-                unsafe {
-                    fo.MoveItem(
-                        &now,
-                        &shell_item(&item.parent)?,
-                        PCWSTR(name.as_ptr()),
-                        None,
-                    )
-                }?;
-            }
-            // What went back here is done: the engine tells the shell about the rest itself.
-            drop(direct);
-            if queued == 0 {
-                forget_recycled(items.iter().map(|item| item.now.as_str()));
-                return with_failures(Ok(OpOutcome::Done), refused);
-            }
-            let cookie = sink.and_then(|sink| {
-                // SAFETY: valid interfaces; the sink stays registered until Unadvise below.
-                unsafe { fo.Advise(sink) }
-                    .inspect_err(|e| log::warn!("copy engine didn't take the progress sink: {e}"))
-                    .ok()
-            });
-            // With Arke's sink, which refuses any old name that is taken now, a name taken in the
-            // moment after its look gets a new one instead of a question. Without it Windows asks
-            // as it always did, but only where its window is shown: with Arke's progress
-            // (`FOF_SILENT`) the engine would wait on a question nobody sees (#642), so the name
-            // is renamed then too.
-            let flags = if cookie.is_some() || HIDE_PROGRESS.get() {
-                FOF_RENAMEONCOLLISION | FOF_NOCONFIRMMKDIR
-            } else {
-                FILEOPERATION_FLAGS(0)
-            };
-            // SAFETY: COM is initialized on this thread and fo was created on it.
-            let result = unsafe { finish(&fo, flags, owner, silent, false) };
-            if let Some(cookie) = cookie {
-                // The operation is over and fo is released right after, sink and all: nothing to
-                // do if this fails.
-                // SAFETY: the cookie came from Advise on this operation.
-                let _ = unsafe { fo.Unadvise(cookie) };
             }
             forget_recycled(items.iter().map(|item| item.now.as_str()));
-            with_failures(result, refused)
+            with_failures(final_result, refused)
         }
     }
+}
+
+/// Splits `items` into sequential waves whose source (`now`) and target (`parent/name`) paths are
+/// mutually disjoint. Independent moves/recycles stay in one wave; bulk-rename chains and swap
+/// cycles flush between waves so each intermediate temp path exists when the next wave runs.
+fn put_back_waves(items: &[PutBack]) -> Vec<&[PutBack]> {
+    use std::collections::HashSet;
+    let mut waves: Vec<&[PutBack]> = Vec::new();
+    let mut start = 0usize;
+    let mut wave_sources: HashSet<String> = HashSet::new();
+    let mut wave_targets: HashSet<String> = HashSet::new();
+    for (idx, item) in items.iter().enumerate() {
+        let src_key = arke_core::path::key(Path::new(&item.now));
+        let dst_key = arke_core::path::key(&item.parent.join(&item.name));
+        let conflicts = wave_targets.contains(&src_key)
+            || wave_sources.contains(&src_key)
+            || wave_sources.contains(&dst_key)
+            || wave_targets.contains(&dst_key);
+        if conflicts && idx > start {
+            waves.push(&items[start..idx]);
+            start = idx;
+            wave_sources.clear();
+            wave_targets.clear();
+        }
+        wave_sources.insert(src_key);
+        wave_targets.insert(dst_key);
+    }
+    if start < items.len() {
+        waves.push(&items[start..]);
+    }
+    waves
 }
 
 /// Puts `item` back by renaming it with `\\?\` paths when where it is, or where it goes back to, is
@@ -213,5 +258,60 @@ fn put_back_directly(
             failed.push(ItemFailure::new(at, reason, message(&error)));
             true
         }
+    }
+}
+
+#[cfg(test)]
+mod rename_cycle_tests {
+    use super::*;
+    use crate::windows::fileops::engine::perform_recorded;
+
+    #[test]
+    fn rename_many_swap_cycle_and_chain_execute_and_undo_cleanly() {
+        let dir = tempfile::tempdir().unwrap();
+        let a = dir.path().join("a.txt");
+        let b = dir.path().join("b.txt");
+        std::fs::write(&a, b"alpha").unwrap();
+        std::fs::write(&b, b"beta").unwrap();
+
+        // 3-step swap cycle using a temp hop (just as `bulk_rename::plan_rename_ops` emits).
+        let tmp_name = ".__arke_ren_0_0";
+        let tmp_path = dir.path().join(tmp_name);
+        let swap = FileOp::RenameMany {
+            items: vec![
+                (a.clone(), tmp_name.to_owned()),
+                (b.clone(), "a.txt".to_owned()),
+                (tmp_path, "b.txt".to_owned()),
+            ],
+        };
+        let (res, undo_rec) = perform_recorded(&swap, None, true, None, None, false);
+        assert_eq!(res.unwrap(), OpOutcome::Done);
+        assert_eq!(std::fs::read(&a).unwrap(), b"beta");
+        assert_eq!(std::fs::read(&b).unwrap(), b"alpha");
+
+        let undo_op = undo_rec.recorded().expect("recorded undo for swap");
+        assert_eq!(undo(&undo_op, None, true).unwrap(), OpOutcome::Done);
+        assert_eq!(std::fs::read(&a).unwrap(), b"alpha");
+        assert_eq!(std::fs::read(&b).unwrap(), b"beta");
+
+        // Non-cyclic chain: b -> c, a -> b.
+        let c = dir.path().join("c.txt");
+        let chain = FileOp::RenameMany {
+            items: vec![
+                (b.clone(), "c.txt".to_owned()),
+                (a.clone(), "b.txt".to_owned()),
+            ],
+        };
+        let (res, undo_rec) = perform_recorded(&chain, None, true, None, None, false);
+        assert_eq!(res.unwrap(), OpOutcome::Done);
+        assert!(!a.exists());
+        assert_eq!(std::fs::read(&b).unwrap(), b"alpha");
+        assert_eq!(std::fs::read(&c).unwrap(), b"beta");
+
+        let undo_op = undo_rec.recorded().expect("recorded undo for chain");
+        assert_eq!(undo(&undo_op, None, true).unwrap(), OpOutcome::Done);
+        assert!(!c.exists());
+        assert_eq!(std::fs::read(&a).unwrap(), b"alpha");
+        assert_eq!(std::fs::read(&b).unwrap(), b"beta");
     }
 }

@@ -770,6 +770,10 @@ impl PreviewPane {
         }
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "collects every preview kind's details in display order"
+    )]
     pub(super) fn preview_details(&self, preview: &Preview) -> Vec<(String, String)> {
         let shell = &self.services.shell;
         let mut rows = vec![(t!("col.type").to_string(), type_label(&preview.entry))];
@@ -781,10 +785,12 @@ impl PreviewPane {
             height,
             info,
             design,
+            plugin,
             ..
         } = &preview.body
         {
-            let pixel_size_shown = shows_pixel_size(&preview.path, &preview.entry);
+            let pixel_size_shown =
+                plugin.is_none() && shows_pixel_size(&preview.path, &preview.entry);
             if pixel_size_shown {
                 rows.push((
                     t!("preview.dimensions").to_string(),
@@ -804,6 +810,7 @@ impl PreviewPane {
                 }
             }
             super::catalog::push_design_details(&mut rows, design.as_ref(), pixel_size_shown);
+            super::catalog::push_plugin_details(&mut rows, plugin.as_ref());
         }
         // A video's or audio file's own details (#574), as File Explorer has them.
         if let Some(media) = self.media_shown() {
@@ -1647,7 +1654,8 @@ impl PreviewPane {
                                 body
                             }
                         }
-                    }),
+                    })
+                    .children(Self::pane_plugin_pager(preview, cx)),
             )
             .children((!info_hidden).then(|| self.preview_split_handle(cx)))
             .child(div().flex_none().child(Self::pane_title(preview, cx)))

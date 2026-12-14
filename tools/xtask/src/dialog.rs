@@ -109,7 +109,58 @@ pub(crate) fn build_dialog_dll(
         );
         out.push((embed_dialog_env_var(*arch), dll));
     }
+    // Also build the 32-bit WOW64 proxy (`i686-pc-windows-msvc`) for x64 builds when that target
+    // is installed so 32-bit apps on 64-bit Windows use Arke's dialogs too.
+    let building_x64 = arches.iter().any(|a| a.target == "x86_64-pc-windows-msvc");
+    if building_x64 {
+        let x86_target = "i686-pc-windows-msvc";
+        if rustup_has_target(x86_target) {
+            let status = Command::new(cargo)
+                .args([
+                    "build",
+                    "--profile",
+                    profile,
+                    "-p",
+                    "arke-dialog",
+                    "--lib",
+                    "--target",
+                    x86_target,
+                ])
+                .env("CARGO_TARGET_DIR", target_dir)
+                .envs(env_vars.iter().copied())
+                .current_dir(root())
+                .status()
+                .with_context(|| format!("running {cargo} build (arke-dialog x86)"))?;
+            ensure!(status.success(), "arke-dialog x86 build failed");
+            let dll_x86 = target_dir
+                .join(x86_target)
+                .join(profile)
+                .join("arke_dialog.dll");
+            ensure!(
+                dll_x86.is_file(),
+                "expected built 32-bit dialog proxy at {}",
+                dll_x86.display()
+            );
+            out.push(("ARKE_EMBED_DIALOG_DLL_X86".to_owned(), dll_x86));
+        } else {
+            eprintln!(
+                "warning: rustup target {x86_target} is not installed; skipping 32-bit WOW64 dialog proxy DLL"
+            );
+        }
+    }
     Ok(out)
+}
+
+fn rustup_has_target(target: &str) -> bool {
+    Command::new("rustup")
+        .args(["target", "list", "--installed"])
+        .output()
+        .is_ok_and(|o| {
+            o.status.success()
+                && String::from_utf8_lossy(&o.stdout)
+                    .lines()
+                    .any(|line| line.trim() == target)
+        })
 }
 
 #[cfg(test)]

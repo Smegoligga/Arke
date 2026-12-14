@@ -803,7 +803,7 @@ impl Explorer {
             return;
         };
         // On a server every file would be downloaded: no matches, and say why.
-        if arke_core::remote::is_remote(&dir) {
+        if arke_core::remote::is_remote(&dir) || arke_core::archive_path::is_archive_path(&dir) {
             self.filter.content = None;
             self.filter.inflight = None;
             self.filter.result = Some(Filtered {

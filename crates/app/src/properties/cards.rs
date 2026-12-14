@@ -471,7 +471,7 @@ impl Properties {
         )
     }
 
-    fn checksum_row(&self, cx: &mut Context<Self>) -> Option<CardRow> {
+    fn checksum_row(&self, window: &Window, cx: &mut Context<Self>) -> Option<CardRow> {
         self.single()
             .filter(|r| !r.entry.is_dir_like() && !r.entry.is_cloud_placeholder())?;
         // Calculate, Cancel and Copy take turns on one focus handle, so the keyboard stays on the
@@ -496,9 +496,66 @@ impl Properties {
                     cx.listener(|this, _: &ClickEvent, _, cx| this.cancel_hash(cx)),
                 ))
                 .into_any_element(),
-            HashState::Done(hex) => {
-                let copy = hex.clone();
-                let (a, b) = hex.split_at(hex.len() / 2);
+            HashState::Done(sha256) => self.render_done_checksum(sha256, focus, window, cx),
+            HashState::Failed(error) => text_value("props-hash-error", error.clone()),
+        };
+        let height = if matches!(self.hash, HashState::Done(_)) {
+            ROW_H + 92.
+        } else {
+            ROW_H
+        };
+        Some(field(self.hash_algo.label().to_owned(), value, height))
+    }
+
+    fn render_done_checksum(
+        &self,
+        sha256: &str,
+        focus: &gpui::FocusHandle,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let active_hex = self
+            .extra_hashes
+            .as_ref()
+            .map_or(sha256, |all| all.get(self.hash_algo))
+            .to_owned();
+        let copy = active_hex.clone();
+        let display_hex = if active_hex.len() >= 48 {
+            let (a, b) = active_hex.split_at(active_hex.len() / 2);
+            format!("{a}\n{b}")
+        } else {
+            active_hex.clone()
+        };
+        let algo_tabs = super::hash::HashAlgo::ALL.into_iter().map(|algo| {
+            let active = self.hash_algo == algo;
+            crate::components::Button::new(("props-hash-algo", algo as usize), algo.label())
+                .size(crate::components::ButtonSize::Small)
+                .variant(if active {
+                    crate::components::ButtonVariant::Primary
+                } else {
+                    crate::components::ButtonVariant::Quiet
+                })
+                .key_stop()
+                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                    this.hash_algo = algo;
+                    cx.notify();
+                }))
+        });
+        let verify_typed = self.hash_verify_input.read(cx).text().trim().to_owned();
+        let verify_status = self.verify_hash_status(sha256, &verify_typed);
+        div()
+            .flex()
+            .flex_col()
+            .gap(theme::s_8())
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap(theme::s_4())
+                    .children(algo_tabs),
+            )
+            .child(
                 div()
                     .flex()
                     .items_center()
@@ -507,12 +564,13 @@ impl Properties {
                         div()
                             .id("props-hash-value")
                             .debug_selector(|| "props-hash-value".to_owned())
-                            .a11y_row_text(hex.clone().into())
+                            .a11y_row_text(active_hex.into())
                             .flex_1()
                             .min_w_0()
+                            .font_family(theme::mono_font())
                             .text_size(theme::fs_12())
                             .text_color(theme::text())
-                            .child(format!("{a}\n{b}")),
+                            .child(display_hex),
                     )
                     .child(button_on(
                         "props-hash-copy",
@@ -521,20 +579,92 @@ impl Properties {
                         cx.listener(move |this, _: &ClickEvent, _, _| {
                             this.copy_text(copy.clone());
                         }),
-                    ))
-                    .into_any_element()
-            }
-            HashState::Failed(error) => text_value("props-hash-error", error.clone()),
-        };
-        let height = if matches!(self.hash, HashState::Done(_)) {
-            ROW_H + 24.
-        } else {
-            ROW_H
-        };
-        Some(field("SHA-256".to_owned(), value, height))
+                    )),
+            )
+            .child(self.render_hash_verify_row(verify_status, window, cx))
+            .into_any_element()
     }
 
-    pub(super) fn security_card(&self, cx: &mut Context<Self>) -> (AnyElement, f32) {
+    fn render_hash_verify_row(
+        &self,
+        verify_status: Option<(String, bool, gpui::Rgba)>,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        div()
+            .flex()
+            .items_center()
+            .gap(theme::s_8())
+            .child(div().flex_1().min_w_0().child(crate::components::field(
+                &self.hash_verify_input,
+                window,
+                cx,
+            )))
+            .children(verify_status.map(|(msg, matched, color)| {
+                div()
+                    .id("props-hash-verify-status")
+                    .a11y_live(gpui::Role::Status, msg.clone())
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .gap(theme::s_4())
+                    .text_size(theme::fs_12())
+                    .text_color(color)
+                    .child(
+                        svg()
+                            .path(if matched {
+                                Icon::Check.path()
+                            } else {
+                                Icon::Close.path()
+                            })
+                            .size(theme::icon_sm())
+                            .text_color(color)
+                            .flex_none(),
+                    )
+                    .child(msg)
+            }))
+            .into_any_element()
+    }
+
+    fn verify_hash_status(&self, sha256: &str, typed: &str) -> Option<(String, bool, gpui::Rgba)> {
+        let cleaned: String = typed
+            .chars()
+            .filter(|c| !c.is_whitespace() && *c != '-')
+            .collect();
+        if cleaned.is_empty() {
+            return None;
+        }
+        if let Some(matched) = self
+            .extra_hashes
+            .as_ref()
+            .and_then(|all| all.match_expected(&cleaned))
+        {
+            return Some((
+                t!("props_ext.verify_match", algo = matched.label()).into_owned(),
+                true,
+                theme::signal(),
+            ));
+        }
+        if sha256.eq_ignore_ascii_case(&cleaned) {
+            Some((
+                t!("props_ext.verify_match", algo = "SHA-256").into_owned(),
+                true,
+                theme::signal(),
+            ))
+        } else {
+            Some((
+                t!("props_ext.verify_mismatch").into_owned(),
+                false,
+                theme::danger(),
+            ))
+        }
+    }
+
+    pub(super) fn security_card(
+        &self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> (AnyElement, f32) {
         let mut rows = vec![
             self.attribute_row(
                 "props-readonly",
@@ -588,8 +718,52 @@ impl Properties {
         if let Some(e) = self.unblock_error.as_ref() {
             rows.push(problem_text("props-unblock-error", e));
         }
-        rows.extend(self.checksum_row(cx));
+        rows.extend(self.checksum_row(window, cx));
+        rows.extend(self.folder_icon_row(cx));
+        if let Some(e) = self.folder_icon_error.as_ref() {
+            rows.push(problem_text("props-folder-icon-error", e));
+        }
         card(Icon::Settings, t!("props.attributes").into_owned(), rows)
+    }
+
+    fn folder_icon_row(&self, cx: &mut Context<Self>) -> Option<CardRow> {
+        let row = self.single().filter(|r| {
+            r.entry.is_dir_like()
+                && !super::is_drive_root(&r.path)
+                && !arke_core::remote::is_remote(&r.path)
+                && !arke_core::archive_path::is_archive_path(&r.path)
+        })?;
+        let _ = row;
+        if !cfg!(windows) {
+            return None;
+        }
+        let has_custom = self.folder_icon.is_some();
+        let controls = div()
+            .flex()
+            .items_center()
+            .gap(theme::s_8())
+            .child(button(
+                "props-folder-icon-pick",
+                t!("props_ext.choose_icon"),
+                cx.listener(|this, _: &ClickEvent, window, _| this.choose_folder_icon(window)),
+            ))
+            .when(has_custom, |d| {
+                d.child(button(
+                    "props-folder-icon-reset",
+                    t!("props_ext.reset_icon"),
+                    // Reset goes away once cleared: return keyboard focus to the window (#795).
+                    cx.listener(|this, _: &ClickEvent, window, cx| {
+                        window.focus(&this.focus, cx);
+                        this.reset_folder_icon();
+                    }),
+                ))
+            })
+            .into_any_element();
+        Some(field(
+            t!("props_ext.folder_icon").into_owned(),
+            controls,
+            ROW_H,
+        ))
     }
 
     #[expect(

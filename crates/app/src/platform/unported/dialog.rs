@@ -39,6 +39,29 @@ pub(crate) fn restore_default() -> std::io::Result<()> {
     Ok(())
 }
 
+/// Whether machine-wide (`HKLM`) admin dialog registration is active: false off Windows.
+pub(crate) const fn is_machine_enabled() -> bool {
+    false
+}
+
+/// Registers machine-wide (`HKLM`) dialog proxy: no-op off Windows.
+#[expect(clippy::unnecessary_wraps, reason = "the same signature as Windows'")]
+pub(crate) fn register_machine() -> std::io::Result<()> {
+    Ok(())
+}
+
+/// Unregisters machine-wide (`HKLM`) dialog proxy: no-op off Windows.
+#[expect(clippy::unnecessary_wraps, reason = "the same signature as Windows'")]
+pub(crate) fn unregister_machine() -> std::io::Result<()> {
+    Ok(())
+}
+
+/// Launches elevated helper to toggle machine-wide (`HKLM`) registration: no-op off Windows.
+#[expect(clippy::unnecessary_wraps, reason = "the same signature as Windows'")]
+pub(crate) fn launch_elevated_machine_toggle(_enable: bool) -> std::io::Result<()> {
+    Ok(())
+}
+
 /// Sets a picker window's native owner: no-op off Windows.
 pub(crate) fn set_owner(_window: WindowRef, _owner: isize) {}
 

@@ -247,7 +247,18 @@ fn running_copies() -> Vec<PathBuf> {
             let stem = path
                 .file_stem()
                 .map_or_default(|n| n.to_string_lossy().to_lowercase());
-            is_exe && stem.starts_with("arke") && stem != "arke-indexd"
+            // Exclude the search service (`arke-indexd`) and optional preview plugins
+            // (`arke-design-preview` or any binary inside `...\Arke\plugins\...`) so a running
+            // plugin never tricks uninstall into thinking another copy of Arke is open.
+            let in_plugins = path
+                .components()
+                .any(|c| c.as_os_str().eq_ignore_ascii_case("plugins"));
+            is_exe
+                && !in_plugins
+                && (stem == "arke"
+                    || (stem.starts_with("arke-")
+                        && stem != "arke-indexd"
+                        && !stem.starts_with("arke-design-preview")))
         })
         .collect()
 }
@@ -425,15 +436,18 @@ fn check_exe(exe: &Path) -> Result<(), Refused> {
 }
 
 /// The `cmd` command line that deletes `exe` (plus `exe.old` left by an update and any sibling
-/// `arke_dialog.dll`) once nothing runs it: a running binary can't be deleted, so it retries every
-/// second for a minute.
+/// `arke_dialog.dll` / `arke_dialog_x86.dll`) once nothing runs it: a running binary can't be
+/// deleted, so it retries every second for a minute.
 fn delete_exe_command(exe: &Path) -> String {
     let dll = exe.with_file_name("arke_dialog.dll");
+    let dll_x86 = exe.with_file_name("arke_dialog_x86.dll");
     let exe = exe.display();
     let dll = dll.display();
+    let dll_x86 = dll_x86.display();
     format!(
         "/d /q /c for /l %i in (1,1,60) do @(del /f /q \"{exe}.old\" 2>nul & \
          if exist \"{dll}\" del /f /q \"{dll}\" 2>nul & \
+         if exist \"{dll_x86}\" del /f /q \"{dll_x86}\" 2>nul & \
          if exist \"{exe}\" (del /f /q \"{exe}\" 2>nul & \
          if exist \"{exe}\" ping -n 2 127.0.0.1 >nul))"
     )
@@ -608,8 +622,18 @@ fn run_step(step: &Step, exe: &Path) -> Outcome {
             {
                 return Outcome::Failed(err.to_string());
             }
-            if *dialogs && let Err(err) = crate::platform::dialog::restore_default() {
-                return Outcome::Failed(err.to_string());
+            if *dialogs {
+                if let Err(err) = crate::platform::dialog::restore_default() {
+                    return Outcome::Failed(err.to_string());
+                }
+                // If machine-wide HKLM dialog interception was turned on, restore Windows' built-in
+                // comdlg32.dll entries via UAC and remove `%ProgramData%\Arke\dialog`.
+                if std::env::var_os("ARKE_UNINSTALL_SANDBOX").is_none()
+                    && crate::platform::dialog::is_machine_enabled()
+                    && let Err(err) = crate::platform::dialog::launch_elevated_machine_toggle(false)
+                {
+                    return Outcome::Failed(err.to_string());
+                }
             }
             if settings.as_deref().is_some_and(|path| {
                 (*folders && !crate::settings::turn_off_takeover(path))
@@ -635,7 +659,12 @@ fn run_step(step: &Step, exe: &Path) -> Outcome {
             crate::platform::windows::jumplist::clear(crate::platform::windows::taskbar_app_id())
                 .map_or_else(|e| Outcome::Failed(e.to_string()), |()| Outcome::Done(None))
         }
-        Step::DeleteData(folder) | Step::DeleteSettings(folder) => delete_folder(folder),
+        Step::DeleteData(folder) => delete_folder(folder),
+        Step::DeleteSettings(folder) => {
+            // Stop any running preview plugin workers before removing `%APPDATA%\Arke\plugins`.
+            crate::explorer::preview_plugins::shutdown_all_workers();
+            delete_folder(folder)
+        }
         Step::KeepSettings(_) | Step::KeepExe(_) | Step::LeaveToSetup | Step::KeepShared(_) => {
             Outcome::Done(None)
         }

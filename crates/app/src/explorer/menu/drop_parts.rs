@@ -34,7 +34,9 @@ impl Explorer {
         };
         let on_disk = drop.virtual_files.is_none()
             && !drop.sources.is_empty()
-            && !drop.sources.iter().any(|p| arke_core::remote::is_remote(p));
+            && !drop.sources.iter().any(|p| {
+                arke_core::remote::is_remote(p) || arke_core::archive_path::is_archive_path(p)
+            });
         // Only out of Arke's process: the handlers are third-party code.
         if !on_disk
             || !matches!(dest_kind(&dest), DestKind::Local | DestKind::Unc)

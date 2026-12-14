@@ -121,7 +121,27 @@ impl Explorer {
                 Some((folder, true)) => self.paste_into(folder.clone(), cx),
                 _ => self.paste_files(&PasteFiles, window, cx),
             },
+            C::PasteHardLink | C::PasteJunction | C::PasteSymlink => {
+                let dest = match targets.first() {
+                    Some((folder, true)) => Some(folder.clone()),
+                    _ => self.current_path().map(PathBuf::from),
+                };
+                if let Some(dest) = dest {
+                    let kind = match command {
+                        C::PasteHardLink => crate::platform::sys::LinkKind::HardLink,
+                        C::PasteJunction => crate::platform::sys::LinkKind::Junction,
+                        _ => crate::platform::sys::LinkKind::Symlink,
+                    };
+                    self.paste_as_links(dest, kind, cx);
+                }
+            }
             C::Rename => self.rename_file(&RenameFile, window, cx),
+            C::BatchRename => self.open_batch_rename_dialog(cx),
+            C::MountImage => {
+                if let Some((path, false)) = targets.first().cloned() {
+                    Self::mount_virtual_disk_file(path, cx);
+                }
+            }
             C::Delete => self.delete_files(&DeleteFiles, window, cx),
             C::DeleteForever => self.delete_permanently(&DeletePermanently, window, cx),
             C::NewFolder => self.new_folder(&NewFolder, window, cx),
@@ -407,13 +427,17 @@ impl Explorer {
     pub(crate) fn copy_paths(&self, targets: &[(PathBuf, bool)], cx: &gpui::App) {
         let style =
             SettingsStore::try_global(cx).map_or_default(|s| s.read(cx).settings.copy_path_style);
+        let shown = |p: &std::path::Path| {
+            arke_core::archive_path::ArchivePath::from_path(p)
+                .map_or_else(|| p.display().to_string(), |ap| ap.display_string())
+        };
         let text = if targets.is_empty() {
             self.current_path()
-                .map_or_default(|p| style.format(&p.display().to_string()))
+                .map_or_else(String::new, |p| style.format(&shown(p)))
         } else {
             targets
                 .iter()
-                .map(|(p, _)| style.format(&p.display().to_string()))
+                .map(|(p, _)| style.format(&shown(p)))
                 .collect::<Vec<_>>()
                 .join("\r\n")
         };
@@ -435,7 +459,8 @@ impl Explorer {
         let Some(here) = self.current_path() else {
             return;
         };
-        let remote = arke_core::remote::is_remote(here);
+        let remote =
+            arke_core::remote::is_remote(here) || arke_core::archive_path::is_archive_path(here);
         let lines: Vec<String> = targets
             .iter()
             .filter_map(|(path, _)| path.strip_prefix(here).ok())

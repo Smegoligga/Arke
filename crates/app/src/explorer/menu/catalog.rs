@@ -18,6 +18,7 @@ pub(super) fn add_catalog_items(
     targets: &[(PathBuf, bool)],
     current_dir: Option<&Path>,
     picker_active: bool,
+    search_mode: bool,
     cx: &App,
 ) {
     use MenuCommand as C;
@@ -32,38 +33,15 @@ pub(super) fn add_catalog_items(
     let paths: Vec<PathBuf> = targets.iter().map(|(p, _)| p.clone()).collect();
 
     if !paths.is_empty() {
-        let mut tag_children: Vec<MenuEntry> = Vec::new();
-        if let Some(store) = &cat_store {
-            let cat = store.read(cx);
-            for tag in cat.tags() {
-                let all_tagged = paths.iter().all(|p| cat.has_tag(p, tag.id));
-                tag_children.push(checked_item(
-                    tag.name.clone(),
-                    None,
-                    C::ToggleTag(tag.id),
-                    all_tagged,
-                ));
-            }
-            if !tag_children.is_empty() {
-                tag_children.push(MenuEntry::Separator);
-            }
-        }
-        tag_children.push(item(t!("catalog.new_tag"), None, C::NewTag));
-        let tags_label = t!("catalog.tags");
-        let tags_access = own_access("catalog_tags", &tags_label, None);
-        extra.push(MenuEntry::Submenu {
-            label: tags_label.into(),
-            access: tags_access,
-            enabled: true,
-            icon: None,
-            glyph: Some(Icon::Accent),
-            children: tag_children,
-            shell: false,
-            lazy: None,
-            key: None,
-            pin: None,
-        });
+        extra.push(build_tags_submenu(&paths, cat_store.as_ref(), cx));
 
+        if !search_mode {
+            extra.push(item(
+                lab("batch_rename", t!("batch_rename.menu")),
+                Some("Shift+F2"),
+                C::BatchRename,
+            ));
+        }
         if paths.len() == 1 {
             extra.push(item(
                 lab("catalog_note", t!("catalog.edit_note")),
@@ -106,7 +84,9 @@ pub(super) fn add_catalog_items(
         [] => current_dir,
         _ => None,
     };
-    if dup_folder.is_some_and(|p| !arke_core::remote::is_remote(p)) {
+    if dup_folder.is_some_and(|p| {
+        !arke_core::remote::is_remote(p) && !arke_core::archive_path::is_archive_path(p)
+    }) {
         extra.push(item(
             lab("catalog_dups", t!("dedup.find_here")),
             None,
@@ -123,6 +103,45 @@ pub(super) fn add_catalog_items(
         .unwrap_or(entries.len());
     extra.push(MenuEntry::Separator);
     entries.splice(at..at, extra);
+}
+
+fn build_tags_submenu(
+    paths: &[PathBuf],
+    cat_store: Option<&gpui::Entity<crate::catalog_store::CatalogStore>>,
+    cx: &App,
+) -> MenuEntry {
+    use MenuCommand as C;
+    let mut tag_children: Vec<MenuEntry> = Vec::new();
+    if let Some(store) = cat_store {
+        let cat = store.read(cx);
+        for tag in cat.tags() {
+            let all_tagged = paths.iter().all(|p| cat.has_tag(p, tag.id));
+            tag_children.push(checked_item(
+                tag.name.clone(),
+                None,
+                C::ToggleTag(tag.id),
+                all_tagged,
+            ));
+        }
+        if !tag_children.is_empty() {
+            tag_children.push(MenuEntry::Separator);
+        }
+    }
+    tag_children.push(item(t!("catalog.new_tag"), None, C::NewTag));
+    let tags_label = t!("catalog.tags");
+    let tags_access = own_access("catalog_tags", &tags_label, None);
+    MenuEntry::Submenu {
+        label: tags_label.into(),
+        access: tags_access,
+        enabled: true,
+        icon: None,
+        glyph: Some(Icon::Accent),
+        children: tag_children,
+        shell: false,
+        lazy: None,
+        key: None,
+        pin: None,
+    }
 }
 
 impl Explorer {

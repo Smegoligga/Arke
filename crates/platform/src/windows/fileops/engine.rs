@@ -99,6 +99,43 @@ impl EngineUndo {
     }
 }
 
+/// Splits an ordered `RenameMany` sequence into sequential waves whose items have mutually
+/// disjoint source and destination paths. Independent renames stay in one wave (single
+/// `IFileOperation` batch); chains (`2 -> 3, 1 -> 2`) and swap temp hops
+/// (`a -> tmp, b -> a, tmp -> b`) flush between waves so each source exists when queued.
+fn rename_waves(items: &[(PathBuf, String)]) -> Vec<Vec<(PathBuf, String)>> {
+    use std::collections::HashSet;
+    let mut waves: Vec<Vec<(PathBuf, String)>> = Vec::new();
+    let mut cur: Vec<(PathBuf, String)> = Vec::new();
+    let mut wave_sources: HashSet<String> = HashSet::new();
+    let mut wave_targets: HashSet<String> = HashSet::new();
+    for (path, new_name) in items {
+        let src_key = arke_core::path::key(path);
+        let dst_key = path
+            .parent()
+            .map(|p| arke_core::path::key(&p.join(new_name)));
+        let conflicts = wave_targets.contains(&src_key)
+            || wave_sources.contains(&src_key)
+            || dst_key
+                .as_ref()
+                .is_some_and(|d| wave_sources.contains(d) || wave_targets.contains(d));
+        if conflicts && !cur.is_empty() {
+            waves.push(std::mem::take(&mut cur));
+            wave_sources.clear();
+            wave_targets.clear();
+        }
+        wave_sources.insert(src_key);
+        if let Some(d) = dst_key {
+            wave_targets.insert(d);
+        }
+        cur.push((path.clone(), new_name.clone()));
+    }
+    if !cur.is_empty() {
+        waves.push(cur);
+    }
+    waves
+}
+
 /// Runs `op` through the copy engine with the [`Recorder`] as its progress sink. `settled`: where
 /// the items of a copy or move land (a copy or move without it goes under the items' own names,
 /// [`SettledOp::unchecked`]), or for another operation run as administrator, that operation.
@@ -168,32 +205,28 @@ pub(super) fn perform_recorded(
     .into();
     let mut failed = Vec::new();
     let mut unrecorded = false;
-    let mut direct = Vec::new();
-    // Run as administrator, everything goes through the engine: only it runs elevated.
-    let engine_part = if elevate {
-        Some(std::borrow::Cow::Borrowed(op))
-    } else {
-        direct_part(op, cancel.as_deref(), &mut direct, &mut failed)
-    };
-    let result = match engine_part {
-        Some(part) => run(
-            &part,
-            owner,
-            silent,
-            Some(&recorder),
-            &mut failed,
-            &mut unrecorded,
-            settled,
-            elevate,
-        ),
-        None => Ok(OpOutcome::Done),
-    };
+    let mut done = Vec::new();
     // SAFETY: recorder wraps the Recorder created above on this thread; as_impl returns it.
     let sink = unsafe { windows::core::AsImpl::<Recorder>::as_impl(&recorder) };
-    let mut done = direct;
-    done.extend(sink.done.take());
-    failed.extend(failures(sink.failed.take()));
+
+    let result = run_recorded_op(
+        op,
+        owner,
+        silent,
+        &recorder,
+        sink,
+        cancel.as_deref(),
+        &mut done,
+        &mut failed,
+        &mut unrecorded,
+        settled,
+        elevate,
+    );
     long_names_back(&shorts, &mut done);
+    // Bulk rename chains and swap cycles must undo in reverse execution order.
+    if matches!(op, FileOp::RenameMany { .. }) {
+        done.reverse();
+    }
     if let Some(paths) = recycled {
         let cancelled = cancel.is_some_and(|p| p.cancel.load(std::sync::atomic::Ordering::Relaxed));
         if matches!(result, Ok(OpOutcome::Cancelled)) && !cancelled {
@@ -216,6 +249,79 @@ pub(super) fn perform_recorded(
         return (result, EngineUndo::Unrecorded);
     }
     (result, EngineUndo::Recorded(undo_from(done)))
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "internal helper executing recorded file ops and dependency waves"
+)]
+fn run_recorded_op(
+    op: &FileOp,
+    owner: Option<WindowRef>,
+    silent: bool,
+    recorder: &IFileOperationProgressSink,
+    sink: &Recorder,
+    cancel: Option<&crate::types::OpProgress>,
+    done: &mut Vec<Done>,
+    failed: &mut Vec<ItemFailure>,
+    unrecorded: &mut bool,
+    settled: Option<&SettledOp>,
+    elevate: bool,
+) -> Result<OpOutcome, PlatformError> {
+    if let FileOp::RenameMany { items } = op {
+        let mut wave_res = Ok(OpOutcome::Done);
+        for wave in rename_waves(items) {
+            let wave_op = FileOp::RenameMany { items: wave };
+            let engine_part = if elevate {
+                Some(std::borrow::Cow::Borrowed(&wave_op))
+            } else {
+                direct_part(&wave_op, cancel, done, failed)
+            };
+            if let Some(part) = engine_part {
+                wave_res = run(
+                    &part,
+                    owner,
+                    silent,
+                    Some(recorder),
+                    failed,
+                    unrecorded,
+                    settled,
+                    elevate,
+                );
+            }
+            done.extend(sink.done.take());
+            failed.extend(failures(sink.failed.take()));
+            if wave_res.is_err()
+                || matches!(wave_res, Ok(OpOutcome::Cancelled))
+                || !failed.is_empty()
+            {
+                break;
+            }
+        }
+        return wave_res;
+    }
+    // Run as administrator, everything goes through the engine: only it runs elevated.
+    let engine_part = if elevate {
+        Some(std::borrow::Cow::Borrowed(op))
+    } else {
+        direct_part(op, cancel, done, failed)
+    };
+    let res = match engine_part {
+        Some(part) => run(
+            &part,
+            owner,
+            silent,
+            Some(recorder),
+            failed,
+            unrecorded,
+            settled,
+            elevate,
+        ),
+        None => Ok(OpOutcome::Done),
+    };
+    done.extend(sink.done.take());
+    failed.extend(failures(sink.failed.take()));
+    res
 }
 
 /// Copies the items of `data`, the clipboard's data object, into `dest` through the copy engine,

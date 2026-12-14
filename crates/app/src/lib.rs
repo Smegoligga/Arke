@@ -63,6 +63,7 @@ mod api;
 mod api_host;
 mod app_windows;
 mod archive_password;
+mod archive_shell;
 mod assets;
 mod bench;
 mod bench_index;
@@ -249,40 +250,44 @@ pub fn run() -> std::process::ExitCode {
     // As the folder handler the shell hands over every folder, virtual ones included: what Arke
     // can't show goes to Explorer right away, before anything is initialized.
     if let Some(target) = args.path.as_deref().and_then(Path::to_str) {
-        // A Linux desktop hands its file manager GIO's URIs too (`trash:///`, `sftp://`).
-        #[cfg(target_os = "linux")]
-        let route = arke_core::takeover::route_desktop_uri(target)
-            .unwrap_or_else(|| arke_core::takeover::route_argument(target));
-        #[cfg(not(target_os = "linux"))]
-        let route = arke_core::takeover::route_argument(target);
-        match route {
-            arke_core::takeover::Route::Explorer(target) => {
-                hand_to_explorer(&target);
-                return std::process::ExitCode::SUCCESS;
+        if let Some(resolved) = resolve_cli_virtual_target(target) {
+            args.path = Some(resolved);
+        } else {
+            // A Linux desktop hands its file manager GIO's URIs too (`trash:///`, `sftp://`).
+            #[cfg(target_os = "linux")]
+            let route = arke_core::takeover::route_desktop_uri(target)
+                .unwrap_or_else(|| arke_core::takeover::route_argument(target));
+            #[cfg(not(target_os = "linux"))]
+            let route = arke_core::takeover::route_argument(target);
+            match route {
+                arke_core::takeover::Route::Explorer(target) => {
+                    hand_to_explorer(&target);
+                    return std::process::ExitCode::SUCCESS;
+                }
+                // Home, This PC and Quick access are where File Explorer starts from Start or the
+                // taskbar: File Explorer started on purpose stays File Explorer unless Win+E is meant to
+                // open Arke too.
+                arke_core::takeover::Route::Arke(Target::Home) if !settings::home_opens_arke() => {
+                    hand_to_explorer(target);
+                    return std::process::ExitCode::SUCCESS;
+                }
+                // Win+E, Start or the taskbar meant "open the file explorer": start like Arke itself
+                // does, where Settings › "New windows open to" says (last tabs included) (#73).
+                arke_core::takeover::Route::Arke(Target::Home) => {
+                    args.path = None;
+                }
+                arke_core::takeover::Route::Arke(Target::RecycleBin) => {
+                    args.path = None;
+                    args.page = Some(Page::RecycleBin);
+                }
+                // A server's URI from the desktop, in Arke's own spelling (`route_desktop_uri`).
+                arke_core::takeover::Route::Arke(Target::Folder(folder))
+                    if arke_core::remote::is_remote(&folder) =>
+                {
+                    args.path = Some(folder);
+                }
+                arke_core::takeover::Route::Arke(Target::Folder(_)) => {}
             }
-            // Home, This PC and Quick access are where File Explorer starts from Start or the
-            // taskbar: File Explorer started on purpose stays File Explorer unless Win+E is meant to
-            // open Arke too.
-            arke_core::takeover::Route::Arke(Target::Home) if !settings::home_opens_arke() => {
-                hand_to_explorer(target);
-                return std::process::ExitCode::SUCCESS;
-            }
-            // Win+E, Start or the taskbar meant "open the file explorer": start like Arke itself
-            // does, where Settings › "New windows open to" says (last tabs included) (#73).
-            arke_core::takeover::Route::Arke(Target::Home) => {
-                args.path = None;
-            }
-            arke_core::takeover::Route::Arke(Target::RecycleBin) => {
-                args.path = None;
-                args.page = Some(Page::RecycleBin);
-            }
-            // A server's URI from the desktop, in Arke's own spelling (`route_desktop_uri`).
-            arke_core::takeover::Route::Arke(Target::Folder(folder))
-                if arke_core::remote::is_remote(&folder) =>
-            {
-                args.path = Some(folder);
-            }
-            arke_core::takeover::Route::Arke(Target::Folder(_)) => {}
         }
     }
     // Nothing else starts: no log file, tray, window or resident process.
@@ -293,16 +298,8 @@ pub fn run() -> std::process::ExitCode {
             std::process::ExitCode::FAILURE
         };
     }
-    if args.restore_dialogs {
-        let reg_ok = platform::dialog::restore_default().is_ok();
-        let settings_ok = settings::default_path()
-            .as_deref()
-            .is_none_or(settings::turn_off_dialogs);
-        return if reg_ok && settings_ok {
-            std::process::ExitCode::SUCCESS
-        } else {
-            std::process::ExitCode::FAILURE
-        };
+    if let Some(code) = run_dialog_cli(&args) {
+        return code;
     }
     // Before anything in app_main: no log file, residency handoff, tray or window.
     if args.bench == Some(BenchArg::Index) {
@@ -313,6 +310,50 @@ pub fn run() -> std::process::ExitCode {
     }
     app_main(args);
     std::process::ExitCode::SUCCESS
+}
+
+/// Handles one-shot Open/Save dialog CLI flags (`--restore-dialogs`, `--register-dialogs-machine`,
+/// `--unregister-dialogs-machine`) before any window, tray, or resident instance starts.
+fn run_dialog_cli(args: &Args) -> Option<std::process::ExitCode> {
+    if args.restore_dialogs {
+        let reg_ok = platform::dialog::restore_default().is_ok();
+        let settings_ok = settings::default_path()
+            .as_deref()
+            .is_none_or(settings::turn_off_dialogs);
+        return Some(if reg_ok && settings_ok {
+            std::process::ExitCode::SUCCESS
+        } else {
+            std::process::ExitCode::FAILURE
+        });
+    }
+    if args.register_dialogs_machine || args.unregister_dialogs_machine {
+        let allowed = !paths::is_portable()
+            && std::env::var_os("ARKE_NO_FOLDER_HANDLER").is_none()
+            && std::env::var_os("ARKE_UNINSTALL_SANDBOX").is_none();
+        if !allowed {
+            return Some(std::process::ExitCode::FAILURE);
+        }
+        let ok = if args.register_dialogs_machine {
+            platform::dialog::register_machine().is_ok()
+        } else {
+            platform::dialog::unregister_machine().is_ok()
+        };
+        return Some(if ok {
+            std::process::ExitCode::SUCCESS
+        } else {
+            std::process::ExitCode::FAILURE
+        });
+    }
+    None
+}
+
+/// Resolves Windows `shell:<Name>` Known Folders and nested local archive paths directly into
+/// Arke paths before falling back to File Explorer.
+fn resolve_cli_virtual_target(target: &str) -> Option<std::path::PathBuf> {
+    platform::sys::resolve_shell_uri(target).or_else(|| {
+        arke_core::archive_path::ArchivePath::from_local_nested(Path::new(target))
+            .map(|ap| ap.to_path())
+    })
 }
 
 /// The folder handler's `arke.exe` hands what Arke doesn't show to File Explorer, unless it keeps
@@ -592,15 +633,23 @@ fn app_main(mut args: Args) {
         follow_language_setting(&store, cx);
         follow_update_route(&store, cx);
         let remotes = remote_shell::start(&store, cx);
+        let routing_fs = Arc::new(arke_remote::RoutingFs::new(
+            Arc::new(RealFs),
+            Arc::clone(&remotes),
+        ));
+        let remote_shell = Arc::new(remote_shell::RemoteShell::new(
+            Arc::new(SystemShell),
+            Arc::clone(&remotes),
+        ));
+        let decoder_shell = Arc::clone(&remote_shell);
+        let archive_fs = Arc::new(arke_core::archive_fs::ArchiveFs::new(
+            routing_fs,
+            Arc::new(move |bytes| crate::shell::Shell::decode_ansi(decoder_shell.as_ref(), bytes)),
+            std::env::temp_dir().join("Arke").join("archive-cache"),
+        ));
         let services = Services {
-            fs: Arc::new(arke_remote::RoutingFs::new(
-                Arc::new(RealFs),
-                Arc::clone(&remotes),
-            )),
-            shell: Arc::new(remote_shell::RemoteShell::new(
-                Arc::new(SystemShell),
-                Arc::clone(&remotes),
-            )),
+            fs: Arc::clone(&archive_fs) as Arc<dyn arke_core::Fs>,
+            shell: Arc::new(archive_shell::ArchiveShell::new(remote_shell, archive_fs)),
             remotes,
         };
         // The integration API (`api.rs`): `WM_COPYDATA` to any window, and the resident pipe.
@@ -658,6 +707,7 @@ fn app_main(mut args: Args) {
             update_quiet::mark_resident(resident, background);
             cx.on_app_quit(|cx| {
                 update_quiet::on_quit(cx);
+                explorer::preview_plugins::shutdown_all_workers();
                 platform::sys::before_quit();
                 // The process ends right after: the last lines (why it quit) go in the file first.
                 crashlog::flush(Duration::from_millis(200));

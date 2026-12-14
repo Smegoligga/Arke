@@ -352,6 +352,7 @@ impl Render for Workspace {
             .children(self.render_updated_notice(cx))
             .children(self.render_recycle_ask())
             .children(self.render_catalog_modal(window, cx))
+            .children(self.render_batch_rename_modal(window, cx))
             .children(crate::file_picker::render_overwrite_dialog(self, window, cx))
             .children(self.dialogs.net())
             .children(self.dialogs.archive_password())
@@ -460,6 +461,8 @@ impl Workspace {
                         } else if let Some(page) = self.render_dedup_page() {
                             page
                         } else if let Some(page) = self.render_offline_page() {
+                            page
+                        } else if let Some(page) = self.render_network_page() {
                             page
                         } else {
                             self.hand_start_clock(start_clock, cx);

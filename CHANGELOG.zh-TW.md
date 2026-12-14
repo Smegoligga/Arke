@@ -2,6 +2,19 @@
 
 由 `cargo xtask version` 從 `.changeset/` 的檔案產生；英文版是 [CHANGELOG.md](CHANGELOG.md)。
 
+## 0.13.1 (2026-12-14)
+
+### 新功能
+
+- 透過內嵌 32 位元 `arke_dialog_x86.dll` 與 64 位元 `arke_dialog.dll` 同步替換 32 位元（WOW64）與 64 位元應用程式的開啟／儲存對話方塊，並支援跨完整性等級命名管線通訊
+- 直接將 `.zip`、`.tar`、`.7z`、`.rar` 壓縮檔當作資料夾瀏覽（支援 `.zip` 原子原地編輯），解析 `shell:<名稱>`、`knownfolder:{GUID}` 與 Windows `.library-ms` 媒體櫃，並支援掛載 `.iso`/`.vhd`/`.vhdx` 磁碟映像
+- 新增區網裝置掃描（WS-Discovery + mDNS）與網路頁面、PowerRename 風格批次重新命名（支援萬用字元／權杖與安全復原 `Shift+F2`）、按需載入的擴充中繼資料欄、4 合 1 檔案雜湊驗證（SHA-256/BLAKE3/SHA-1/MD5）、自訂資料夾圖示與「選擇性貼上」連結（硬連結／接合點／符號連結）
+- 新增開放式跨程序預覽外掛系統與獨立伴侶應用程式 `Arke Design Preview`（支援 `PSD`、`AI`、`CDR`、`EPS`、`INDD`、Affinity、Krita、Sketch、Clip Studio、GIMP、`STL`/`OBJ`/`GLB` 與 `DXF`）
+
+### 修正
+
+- 全面強化壓縮檔串流解壓與 `.zip` 同檔搬移安全、阻擋不可信 `.library-ms` 的 UNC 跳轉、完善解除安裝與登錄檔備份還原、修正批次重新命名循環復原與預覽 GPU 顯存釋放，並修正 `arke-design-preview` 的 UTF-8 字元顯示問題
+
 ## 0.13.0 (2026-12-14)
 
 ### 重點

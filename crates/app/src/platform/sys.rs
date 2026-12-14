@@ -406,3 +406,15 @@ pub(crate) use super::windows::dragimage::{
 
 // Cloud placeholder detection, volume serials, and physical file identity (NTFS hardlinks)
 pub(crate) use arke_platform::fs_meta::{file_identity, is_cloud_placeholder, volume_serial};
+
+// Windows `shell:<Name>` Known Folder URIs and `knownfolder:{GUID}` resolution
+pub(crate) use arke_platform::shell_folders::{resolve_known_folder_guid, resolve_shell_uri};
+
+// Virtual disk image mounting (.iso / .vhd / .vhdx)
+pub(crate) use arke_platform::vdisk::{is_mountable_image, mount_virtual_disk};
+
+// NTFS links (Hard Link, Junction, Symlink) and folder icon customization (`desktop.ini`)
+pub(crate) use arke_platform::links::{
+    LinkKind, clear_folder_icon, create_hard_link, create_junction, create_symlink,
+    read_folder_icon, set_folder_icon,
+};

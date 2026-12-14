@@ -259,6 +259,32 @@ impl Workspace {
                     self.path_from_home(source, path, window, cx);
                 }
             }
+            ExplorerEvent::OpenLibrary { name, folders } => {
+                if !self.is_picker() {
+                    self.open_windows_library(name.clone(), folders.clone(), window, cx);
+                }
+            }
+            ExplorerEvent::OpenNetwork => {
+                if !self.is_picker() {
+                    self.open_network_page(false, window, cx);
+                }
+            }
+            ExplorerEvent::OpenBatchRename {
+                dir,
+                items,
+                siblings,
+            } => {
+                if !self.is_picker() {
+                    self.open_batch_rename_modal(
+                        source.clone(),
+                        dir.clone(),
+                        items.clone(),
+                        siblings.clone(),
+                        window,
+                        cx,
+                    );
+                }
+            }
             ExplorerEvent::Navigated {
                 path,
                 stepped,

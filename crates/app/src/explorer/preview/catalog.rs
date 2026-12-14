@@ -7,7 +7,11 @@ use arke_core::Fs;
 use gpui::{AnyElement, ClickEvent, Context, Pixels, SharedString, div, prelude::*};
 use rust_i18n::t;
 
-use super::{IMAGE_SIDE, Preview, PreviewBody, PreviewData, PreviewEvent, PreviewPane};
+use super::{
+    IMAGE_SIDE, PageTurn, PluginPreview, Preview, PreviewBody, PreviewData, PreviewEvent,
+    PreviewPane,
+};
+use crate::a11y::A11yExt as _;
 use crate::theme;
 
 /// Appends PSD/PSB dimensions (when not already shown) and color-mode summary to preview details.
@@ -28,6 +32,54 @@ pub(super) fn push_design_details(
     rows.push((t!("inspect.color_mode").to_string(), psd.summary()));
 }
 
+/// Appends metadata rows returned by an installed preview plugin.
+pub(super) fn push_plugin_details(
+    rows: &mut Vec<(String, String)>,
+    plugin: Option<&PluginPreview>,
+) {
+    let Some(plugin) = plugin else {
+        return;
+    };
+    for (k, v) in &plugin.meta {
+        rows.push((k.clone(), v.clone()));
+    }
+    if plugin.pages > 1 {
+        rows.push((
+            t!("preview.pages").to_string(),
+            arke_core::format::format_count(plugin.pages as usize),
+        ));
+    }
+    rows.push((
+        t!("preview_plugins.previewed_by").to_string(),
+        plugin.plugin_name.clone(),
+    ));
+}
+
+/// Converts a plugin worker render into [`PreviewData::Image`] with dominant color swatches.
+pub(super) fn plugin_data(render: super::plugins::PluginRender) -> PreviewData {
+    let (width, height) = (render.image.width, render.image.height);
+    let palette = arke_catalog::inspect::extract_palette(&render.image.rgba, width, height, 5);
+    crate::media::to_render_image(render.image).map_or(PreviewData::Nothing, |image| {
+        PreviewData::Image {
+            image,
+            width,
+            height,
+            info: None,
+            palette,
+            design: None,
+            plugin: Some(PluginPreview {
+                plugin_id: render.plugin_id,
+                plugin_name: render.plugin_name,
+                page: render.page,
+                pages: render.pages,
+                meta: render.meta,
+                pending_page: None,
+                page_serial: 0,
+            }),
+        }
+    })
+}
+
 /// Wraps a decoded thumbnail with its dominant color palette and optional PSD header metadata.
 pub(super) fn picture_data_with_design(
     picture: arke_core::thumbs::Thumbnail,
@@ -43,6 +95,7 @@ pub(super) fn picture_data_with_design(
             info: None,
             palette,
             design,
+            plugin: None,
         }
     })
 }
@@ -67,6 +120,91 @@ pub(super) fn load_design(
 }
 
 impl PreviewPane {
+    /// Floating prev / page / next overlay inside the side preview pane for multi-page plugin
+    /// renders (e.g. multi-artboard `.ai` or multi-page `.cdr` files).
+    pub(super) fn pane_plugin_pager(
+        preview: &Preview,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let PreviewBody::Image {
+            plugin: Some(plugin),
+            ..
+        } = &preview.body
+        else {
+            return None;
+        };
+        if plugin.pages < 2 {
+            return None;
+        }
+        let page = plugin.pending_page.unwrap_or(plugin.page);
+        let pages = plugin.pages;
+        let label = t!(
+            "preview.page_of",
+            page = arke_core::format::format_count(page as usize + 1),
+            pages = arke_core::format::format_count(pages as usize)
+        )
+        .into_owned();
+        Some(
+            div()
+                .absolute()
+                .bottom(theme::s_8())
+                .left_0()
+                .right_0()
+                .flex()
+                .justify_center()
+                .child(
+                    div()
+                        .id("pane-plugin-pager")
+                        .flex()
+                        .items_center()
+                        .gap(theme::s_4())
+                        .px(theme::s_6())
+                        .py(theme::s_2())
+                        .rounded(theme::R_FULL)
+                        .bg(theme::overlay())
+                        .border_1()
+                        .border_color(theme::line_strong())
+                        .shadow(theme::elev_float())
+                        .text_size(theme::fs_11())
+                        .text_color(theme::text())
+                        .child(
+                            crate::components::IconButton::new(
+                                "pane-plugin-prev",
+                                crate::assets::Icon::ArrowLeft,
+                                t!("preview.prev_page"),
+                            )
+                            .size(crate::components::IconButtonSize::Small)
+                            .quiet()
+                            .key_stop()
+                            .disabled(page == 0)
+                            .on_click(cx.listener(
+                                |this, _: &ClickEvent, _, cx| {
+                                    this.turn_plugin_page(PageTurn::Prev, cx);
+                                },
+                            )),
+                        )
+                        .child(div().px(theme::s_4()).child(label))
+                        .child(
+                            crate::components::IconButton::new(
+                                "pane-plugin-next",
+                                crate::assets::Icon::ArrowRight,
+                                t!("preview.next_page"),
+                            )
+                            .size(crate::components::IconButtonSize::Small)
+                            .quiet()
+                            .key_stop()
+                            .disabled(page + 1 >= pages)
+                            .on_click(cx.listener(
+                                |this, _: &ClickEvent, _, cx| {
+                                    this.turn_plugin_page(PageTurn::Next, cx);
+                                },
+                            )),
+                        ),
+                )
+                .into_any_element(),
+        )
+    }
+
     /// Dominant color swatches extracted from image previews; clicking a swatch copies its `#RRGGBB`
     /// hex code to the clipboard.
     pub(super) fn palette_row(
@@ -85,13 +223,14 @@ impl PreviewPane {
             let copy_hex = hex.clone();
             div()
                 .id(("pane-swatch", ix))
+                .a11y_button(hex.clone())
                 .size(theme::s_16())
                 .rounded(theme::r_4())
                 .bg(theme::rgb_swatch(rgb))
                 .border_1()
                 .border_color(theme::line_strong())
                 .cursor_pointer()
-                .hover(|s| s.opacity(0.85))
+                .hover(|s| s.border_color(theme::text()))
                 .on_click(move |_: &ClickEvent, _, cx| {
                     cx.write_to_clipboard(gpui::ClipboardItem::new_string(copy_hex.clone()));
                 })
@@ -172,6 +311,8 @@ impl PreviewPane {
             let tag_id = tag.id;
             let dot = theme::tag_dot(tag.color.key());
             let wash = theme::tag_wash(tag.color.key());
+            let tag_name = tag.name;
+            let remove_label = format!("{}: {tag_name}", t!("catalog.remove_tag"));
             div()
                 .id(SharedString::from(format!("pane-tag-{}", tag.id.0)))
                 .flex()
@@ -190,10 +331,11 @@ impl PreviewPane {
                         .rounded(theme::R_FULL)
                         .bg(dot),
                 )
-                .child(SharedString::from(tag.name))
+                .child(SharedString::from(tag_name))
                 .child(
                     div()
                         .id(SharedString::from(format!("pane-tag-rm-{}", tag.id.0)))
+                        .a11y_button(remove_label)
                         .cursor_pointer()
                         .text_color(theme::text_subtle())
                         .hover(|s| s.text_color(theme::text()))

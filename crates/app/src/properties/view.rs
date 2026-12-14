@@ -417,7 +417,7 @@ impl Render for Properties {
             let general = self.general_card(cx);
             let time = self.time_card();
             // A drive has no attributes to set here.
-            let security = (!self.is_drive()).then(|| self.security_card(cx));
+            let security = (!self.is_drive()).then(|| self.security_card(window, cx));
             let space = self.space_card();
             // Where the attributes and the space card go: in two columns, wherever the sides end
             // up closest in height, so the shorter one doesn't leave a blank below it.

@@ -60,8 +60,12 @@ pub(super) struct Pages {
     pub(super) dedup: Option<super::dedup_page::DedupPage>,
     /// Active Offline Drive browser page.
     pub(super) offline: Option<super::offline_page::OfflinePage>,
+    /// Active Local Network Neighborhood & LAN Discovery page.
+    pub(super) network: Option<super::network_page::NetworkPage>,
     /// Active modal dialog for creating a tag/collection/smart folder or editing a note.
     pub(super) catalog_modal: Option<super::catalog_modal::CatalogModal>,
+    /// Active PowerRename-style batch rename modal dialog.
+    pub(super) batch_rename: Option<super::bulk_rename_modal::BatchRenameModal>,
     /// The tab a page tab is being opened from, until the page takes it as its opener.
     opener: Option<EntityId>,
 }
@@ -77,6 +81,7 @@ pub(super) enum PageKind {
     Catalog,
     Dedup,
     Offline,
+    Network,
 }
 
 impl PageKind {
@@ -90,6 +95,7 @@ impl PageKind {
             Self::Catalog => rust_i18n::t!("catalog.collections"),
             Self::Dedup => rust_i18n::t!("dedup.title"),
             Self::Offline => rust_i18n::t!("offline.drives"),
+            Self::Network => rust_i18n::t!("network_page.title"),
         };
         title.into_owned()
     }
@@ -104,6 +110,7 @@ impl PageKind {
             Self::Catalog => Icon::Accent,
             Self::Dedup => Icon::Copy,
             Self::Offline => Icon::Drive,
+            Self::Network => Icon::Globe,
         }
     }
 }
@@ -135,6 +142,9 @@ impl Pages {
         }
         if self.offline.as_ref().is_some_and(|p| owns(&p.owner)) {
             return Some(PageKind::Offline);
+        }
+        if self.network.as_ref().is_some_and(|p| owns(&p.owner)) {
+            return Some(PageKind::Network);
         }
         None
     }
@@ -178,6 +188,9 @@ impl Pages {
         if self.offline.as_ref().is_some_and(|p| p.owner.view == view) {
             self.offline = None;
         }
+        if self.network.as_ref().is_some_and(|p| p.owner.view == view) {
+            self.network = None;
+        }
     }
 
     /// The pages `view` owns stay open over `path`, the folder it was moved to. Returns whether
@@ -192,6 +205,7 @@ impl Pages {
             self.catalog.as_mut().map(|p| &mut p.owner),
             self.dedup.as_mut().map(|p| &mut p.owner),
             self.offline.as_mut().map(|p| &mut p.owner),
+            self.network.as_mut().map(|p| &mut p.owner),
         ];
         let mut covered = false;
         for owner in homes.chain(owners.into_iter().flatten()) {
@@ -384,6 +398,8 @@ impl Workspace {
             self.pages.dedup.take().map(|p| p.owner)
         } else if self.offline_open() {
             self.pages.offline.take().map(|p| p.owner)
+        } else if self.network_open() {
+            self.pages.network.take().map(|p| p.owner)
         } else {
             None
         }
@@ -399,6 +415,7 @@ impl Workspace {
             || self.catalog_open()
             || self.dedup_open()
             || self.offline_open()
+            || self.network_open()
     }
 
     /// Whether the page is visible, i.e. the active tab owns it.
@@ -454,6 +471,9 @@ impl Workspace {
         }
         if self.offline_open() {
             return self.offline_focus(cx);
+        }
+        if self.network_open() {
+            return self.network_focus(cx);
         }
         None
     }
@@ -512,7 +532,8 @@ impl Workspace {
                 | PageKind::Welcome
                 | PageKind::Catalog
                 | PageKind::Dedup
-                | PageKind::Offline => {}
+                | PageKind::Offline
+                | PageKind::Network => {}
             }
             return;
         }
@@ -524,7 +545,8 @@ impl Workspace {
             | PageKind::Welcome
             | PageKind::Catalog
             | PageKind::Dedup
-            | PageKind::Offline => None,
+            | PageKind::Offline
+            | PageKind::Network => None,
         };
         if let Some(ix) = existing.and_then(|owner| self.tab_of(owner)) {
             self.flash_tab(ix, cx);
@@ -541,7 +563,8 @@ impl Workspace {
             | PageKind::Welcome
             | PageKind::Catalog
             | PageKind::Dedup
-            | PageKind::Offline => return,
+            | PageKind::Offline
+            | PageKind::Network => return,
         }
         // The page took the tab it opened as the active one: the tab that was shown comes back.
         if let Some(ix) = self.tabs.iter().position(|t| t.id == back) {
@@ -619,6 +642,7 @@ impl Workspace {
                     || self.catalog_open()
                     || self.dedup_open()
                     || self.offline_open()
+                    || self.network_open()
             })
             .map(|(title, _)| title);
         if let Some(page) = page {

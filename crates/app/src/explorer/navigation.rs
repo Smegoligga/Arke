@@ -93,9 +93,9 @@ impl Explorer {
         select: Vec<Arc<str>>,
         cx: &mut Context<Self>,
     ) {
-        // Remote URLs in one spelling (`Path::join` adds backslashes), so history and the
-        // sidebar compare them right.
-        let path = arke_core::remote::canonical(path);
+        // Remote URLs and virtual archive paths in canonical spelling (`Path::join` adds `\`),
+        // so history and the sidebar compare them right.
+        let path = arke_core::archive_path::canonical(arke_core::remote::canonical(path));
         // A pinned tab keeps its folder (QTTabBar's locked tabs): somewhere else opens beside it.
         if kind != NavKind::Refresh && self.locked_elsewhere(&path) {
             cx.emit(ExplorerEvent::LockedNav { path, select });
@@ -128,8 +128,11 @@ impl Explorer {
         select: Vec<Arc<str>>,
         cx: &mut Context<Self>,
     ) {
-        let path = arke_core::remote::canonical(path);
-        if arke_core::remote::is_remote(&path) || path.file_name().is_none() {
+        let path = arke_core::archive_path::canonical(arke_core::remote::canonical(path));
+        if arke_core::remote::is_remote(&path)
+            || arke_core::archive_path::is_archive_path(&path)
+            || path.file_name().is_none()
+        {
             cx.emit(ExplorerEvent::LockedNav { path, select });
             return;
         }
@@ -189,7 +192,7 @@ impl Explorer {
         kind: NavKind,
         cx: &mut Context<Self>,
     ) {
-        let path = arke_core::remote::canonical(path);
+        let path = arke_core::archive_path::canonical(arke_core::remote::canonical(path));
         self.go_to(path, kind, Vec::new(), cx);
     }
 
@@ -265,7 +268,10 @@ impl Explorer {
     /// soon as the answer is in (#470). Other folders cost nothing, and other drives a thread
     /// that returns after one drive-type query; the listing itself never waits for it.
     fn probe_disc(&mut self, path: &Path, cx: &mut Context<Self>) {
-        if path.parent().is_some() || arke_core::remote::is_remote(path) {
+        if path.parent().is_some()
+            || arke_core::remote::is_remote(path)
+            || arke_core::archive_path::is_archive_path(path)
+        {
             return;
         }
         let shell = Arc::clone(&self.services.shell);
@@ -383,8 +389,8 @@ impl Explorer {
     /// 10 min). Reopens automatically if the server is back and the user hasn't navigated away.
     /// Only probes; doesn't relist or repeat the error.
     pub(super) fn schedule_auto_retry(&mut self, path: PathBuf, cx: &mut Context<Self>) {
-        // SFTP and WebDAV servers aren't probed; Retry is one click.
-        if arke_core::remote::is_remote(&path) {
+        // SFTP, WebDAV and archive folders aren't probed; Retry is one click.
+        if arke_core::remote::is_remote(&path) || arke_core::archive_path::is_archive_path(&path) {
             return;
         }
         let Some(probe) = self.services.shell.net_probe() else {
@@ -933,7 +939,11 @@ fn is_drive_root(path: &Path) -> bool {
 /// `path` after the folder `from` became `to`: `Some` when `path` is `from` or under it. Local
 /// paths only (a server's folders are renamed through the server).
 pub(crate) fn rebased_path(path: &Path, from: &Path, to: &Path) -> Option<PathBuf> {
-    if arke_core::remote::is_remote(path) || arke_core::remote::is_remote(from) {
+    if arke_core::remote::is_remote(path)
+        || arke_core::remote::is_remote(from)
+        || arke_core::archive_path::is_archive_path(path)
+        || arke_core::archive_path::is_archive_path(from)
+    {
         return None;
     }
     let ancestor = path.ancestors().find(|a| same_folder(a, from))?;
@@ -951,6 +961,9 @@ pub(crate) fn rebased_path(path: &Path, from: &Path, to: &Path) -> Option<PathBu
 /// Tab title for a path: its last component, the share name of a UNC root
 /// (`\\wsl.localhost\Ubuntu` -> `Ubuntu`), or the whole path for drive roots.
 fn tab_title_for(path: &Path) -> String {
+    if let Some(ap) = arke_core::archive_path::ArchivePath::from_path(path) {
+        return ap.name();
+    }
     if let Some(name) = path.file_name() {
         return name.to_string_lossy().into_owned();
     }

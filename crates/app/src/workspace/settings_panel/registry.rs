@@ -800,6 +800,14 @@ pub(super) static ROWS: &[Row] = &[
     )
     .holds(on_off!(preview_pane)),
     Row::new(
+        (P::Browsing, G::Clicking, 90),
+        "browse-archives",
+        "archive_browse.setting_title",
+        files::browse_archives,
+    )
+    .words(&["zip", "7z", "rar", "tar", "archive"])
+    .holds(on_off!(browse_archives)),
+    Row::new(
         (P::Browsing, G::ViewSort, 10),
         "default-view",
         "settings.default_view",
@@ -1309,6 +1317,23 @@ pub(super) static ROWS: &[Row] = &[
     .when(|p| cfg!(windows) && p.s.replace_file_dialogs)
     .holds(Holds::UserData),
     Row::new(
+        (P::Integration, G::WindowsShell, 35),
+        "dialog-admin-apps",
+        "dialog_admin.title",
+        dialog::dialog_admin_apps,
+    )
+    .sub()
+    .windows()
+    .words(&[
+        "admin",
+        "administrator",
+        "elevated",
+        "uac",
+        "hklm",
+        "32-bit",
+    ])
+    .when(|p| cfg!(windows) && p.s.replace_file_dialogs),
+    Row::new(
         (P::Integration, G::WindowsShell, 40),
         "start-menu",
         startup::START_MENU_TITLE,
@@ -1347,6 +1372,16 @@ pub(super) static ROWS: &[Row] = &[
         files::external_copy,
     )
     .holds(plain!(external_copy, |s| command_words(&s.external_copy))),
+    Row::new(
+        (P::Integration, G::Programs, 25),
+        "preview-plugins",
+        "preview_plugins.title",
+        files::preview_plugins,
+    )
+    .words(&[
+        "plugin", "plugins", "psd", "psb", "ai", "cdr", "eps", "indd", "design", "3d", "stl",
+        "obj", "glb", "dxf", "cad",
+    ]),
     // About and updates.
     Row::new(
         (P::About, G::AboutHead, 10),

@@ -672,6 +672,10 @@ const NOT_SURFACES: &[(&str, &str)] = &[
         "dialog:catalog-new-smart",
         "catalog smart folder modal driven by focused TextInputs with preset buttons, Enter to create and Esc to dismiss",
     ),
+    (
+        "dialog:batch-rename",
+        "batch rename modal driven by focused rule TextInputs with live preview, Enter to apply and Esc to dismiss",
+    ),
 ];
 
 fn surface(name: &str) -> &'static Surface {

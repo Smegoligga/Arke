@@ -84,6 +84,14 @@ pub(super) fn read_items(
     let blocked = single
         .filter(|r| !r.entry.is_dir_like() && !r.entry.is_cloud_placeholder())
         .is_some_and(|r| shell.is_blocked(&r.path));
+    let folder_icon = single
+        .filter(|r| {
+            r.entry.is_dir_like()
+                && !is_drive_root(&r.path)
+                && !arke_core::remote::is_remote(&r.path)
+                && !arke_core::archive_path::is_archive_path(&r.path)
+        })
+        .and_then(|r| crate::platform::sys::read_folder_icon(&r.path));
     let places = if single.is_some_and(|r| r.entry.is_dir_like()) {
         shell.load_places()
     } else {
@@ -102,6 +110,7 @@ pub(super) fn read_items(
         picture,
         photo,
         blocked,
+        folder_icon,
         places,
     }
 }

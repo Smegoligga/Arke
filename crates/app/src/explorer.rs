@@ -37,6 +37,7 @@ mod conflicts;
 mod details;
 mod dimensions;
 mod dnd;
+mod meta_columns;
 // The shared drop policy: every place that takes drops asks it (through `dnd.rs`).
 mod catalog_scope;
 pub(crate) mod drop_policy;
@@ -66,6 +67,7 @@ mod picker;
 pub(crate) use picker::{PickerFilter, PickerMode};
 pub(crate) mod photos;
 mod preview;
+pub(crate) use preview::plugins as preview_plugins;
 mod refresh_flash;
 #[cfg(test)]
 pub(crate) use refresh_flash::TINT as REFRESH_TINT;
@@ -460,6 +462,11 @@ pub(crate) enum AppEvent {
     Notice(Result<String, String>),
     /// Open this folder in Arke (e.g. a shortcut to a folder).
     OpenFolder(PathBuf),
+    /// Open a resolved Windows Library (`.library-ms`) aggregating multiple folders.
+    OpenLibrary {
+        name: String,
+        folders: Vec<PathBuf>,
+    },
     /// Picker mode: file(s) chosen after resolving a shortcut off the UI thread.
     PickFiles(Vec<PathBuf>),
     /// Where the folder shortcut just opened leads; `token` is the pane's `retry_token` when it was
@@ -613,6 +620,11 @@ pub(crate) enum AppEvent {
         token: u64,
         found: Vec<dimensions::Found>,
     },
+    /// Extended Details metadata cells (Date taken, Duration, Bitrate) read off the UI thread.
+    MetaColumns {
+        token: u64,
+        found: Vec<meta_columns::MetaFound>,
+    },
 }
 
 /// A text box of this pane the keyboard is in (F6, `workspace/sidebar_keys.rs`).
@@ -734,6 +746,19 @@ pub(crate) enum ExplorerEvent {
     /// A folder typed or picked in the path bar on the Home page (#479): the workspace opens it
     /// as a folder picked on Home.
     PathFromHome(PathBuf),
+    /// Open a resolved Windows Library (`.library-ms`) in the workspace's unified view.
+    OpenLibrary {
+        name: String,
+        folders: Vec<PathBuf>,
+    },
+    /// Open the local Network Neighborhood & LAN Discovery page.
+    OpenNetwork,
+    /// Open the PowerRename-style batch rename modal for `items` in `dir`.
+    OpenBatchRename {
+        dir: PathBuf,
+        items: Vec<arke_catalog::bulk_rename::RenameItem>,
+        siblings: Vec<String>,
+    },
     /// An operation changed this remote folder (servers send no change notifications; panes
     /// showing it relist).
     RemoteChanged(PathBuf),
@@ -1002,6 +1027,8 @@ pub(crate) struct Explorer {
     details: details::DetailsView,
     /// Picture sizes of the Dimensions column and of a sort by it (`dimensions.rs` keeps them).
     dimensions: dimensions::Dimensions,
+    /// Lazy extended Details columns (Date taken, Duration, Bitrate; `meta_columns.rs` keeps them).
+    meta_columns: meta_columns::MetaColumns,
     /// The column view's parent column and divider drag (`columns.rs` keeps them).
     column_view: columns::ColumnView,
     /// A drop whose menu is still open (Alt, or a right drag).
@@ -1424,6 +1451,7 @@ impl Explorer {
             localized: localized_names::LocalizedNames::default(),
             details: details::DetailsView::new(),
             dimensions: dimensions::Dimensions::default(),
+            meta_columns: meta_columns::MetaColumns::default(),
             column_view: columns::ColumnView::new(),
             pending_drop: None,
             right_press: None,

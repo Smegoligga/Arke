@@ -791,7 +791,10 @@ impl Sidebar {
             self.section_header(
                 SidebarSection::Network,
                 collapsed,
-                vec![map_drive_button(cx).into_any_element()],
+                vec![
+                    browse_lan_button(cx).into_any_element(),
+                    map_drive_button(cx).into_any_element(),
+                ],
                 cx,
             )
             .into_any_element(),
@@ -1084,6 +1087,24 @@ pub(in crate::workspace) fn place_default_name(
         .iter()
         .any(|p| same(&p.url))
         .then(|| remote_label(path))
+}
+
+/// Button next to the Network header: opens the LAN Network Neighborhood browser page.
+fn browse_lan_button(cx: &mut Context<Sidebar>) -> impl IntoElement + use<> {
+    IconButton::new(
+        "browse-lan-network",
+        Icon::Search,
+        t!("network_page.browse_lan").into_owned(),
+    )
+    .size(IconButtonSize::Compact)
+    .icon_color(theme::text_subtle())
+    .into_div()
+    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+        let _ = this.workspace.update(cx, |ws, cx| {
+            ws.open_network_page(false, window, cx);
+        });
+    }))
+    .tooltip_below(t!("network_page.browse_lan"))
 }
 
 /// Button next to the Network header: opens Arke's "Add network location" dialog.

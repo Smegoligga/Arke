@@ -573,10 +573,19 @@ impl PreviewPane {
                     }
                 }
                 match body {
-                    PreviewBody::Image { width, height, .. }
-                        if shows_pixel_size(&preview.path, entry) =>
-                    {
-                        parts.push(format!("{width} × {height}"));
+                    PreviewBody::Image {
+                        width,
+                        height,
+                        plugin,
+                        ..
+                    } => {
+                        if plugin.is_none() && shows_pixel_size(&preview.path, entry) {
+                            parts.push(format!("{width} × {height}"));
+                        } else if let Some(p) = plugin
+                            && p.pages > 1
+                        {
+                            parts.push(tn!("preview.pages_n", p.pages as usize).into_owned());
+                        }
                     }
                     PreviewBody::Pdf(view) => {
                         parts.push(tn!("preview.pages_n", view.render.pages as usize).into_owned());
@@ -613,6 +622,9 @@ impl PreviewPane {
         let pages = match &preview.body {
             PreviewBody::Pdf(view) => view.render.pages > 1,
             PreviewBody::Slides(view) => view.deck.slides.len() > 1,
+            PreviewBody::Image {
+                plugin: Some(p), ..
+            } => p.pages > 1,
             _ => false,
         };
         let video = self.video_keys_shown(preview);
@@ -903,13 +915,35 @@ impl PreviewPane {
             .into_any_element()
         };
         let zoom = self.doc_zoom();
-        let (width, height, image) = match &preview.body {
+        let (width, height, image, plugin_pager) = match &preview.body {
             PreviewBody::Image {
                 image,
                 width,
                 height,
+                plugin,
                 ..
-            } => (*width, *height, image),
+            } => (
+                *width,
+                *height,
+                image,
+                plugin.as_ref().filter(|p| p.pages > 1).map(|p| {
+                    let page = p.pending_page.unwrap_or(p.page);
+                    Self::page_pill(
+                        t!(
+                            "preview.page_of",
+                            page = arke_core::format::format_count(page as usize + 1),
+                            pages = arke_core::format::format_count(p.pages as usize)
+                        )
+                        .into_owned(),
+                        (page > 0, page + 1 < p.pages),
+                        [
+                            ("ql-prev-page", t!("preview.prev_page").into_owned()),
+                            ("ql-next-page", t!("preview.next_page").into_owned()),
+                        ],
+                        cx,
+                    )
+                }),
+            ),
             PreviewBody::Pdf(view) => return self.pdf_look(view, cx),
             PreviewBody::Text { doc, .. } => {
                 let wrap = !Self::is_table_text(preview);
@@ -1163,6 +1197,7 @@ impl PreviewPane {
             .size_full()
             .child(stage)
             .child(self.zoom_chip(width, height, window.scale_factor(), cx))
+            .children(plugin_pager)
             .into_any_element()
     }
 }
@@ -1287,9 +1322,12 @@ pub(super) fn on_stage(entry: &Entry) -> bool {
 }
 
 /// Media that waits behind a picture-shaped placeholder: what lands on the stage as a picture
-/// (images, PDF pages, slides) and a video, which lands as its frame.
+/// (images, PDF pages, slides, plugin-claimed design/CAD formats) and a video, which lands as its
+/// frame.
 pub(super) fn media_loading(path: &std::path::Path, entry: &Entry) -> bool {
-    on_stage(entry) || known_kind(path, entry) == FileKind::Video
+    on_stage(entry)
+        || known_kind(path, entry) == FileKind::Video
+        || super::plugins::cached_handles_extension(entry.extension())
 }
 
 /// A pill floating at the bottom of Quick Look's stage (page control, zoom). It occludes, so

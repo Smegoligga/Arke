@@ -10,7 +10,6 @@ use rust_i18n::t;
 use super::{Sidebar, SidebarAction, SidebarEvent};
 use crate::explorer::Explorer;
 use crate::settings::SettingsStore;
-use crate::shell::PlaceKind;
 use crate::workspace::Workspace;
 
 impl Workspace {
@@ -277,25 +276,7 @@ impl Workspace {
                     );
                 });
             }
-            SidebarAction::MapDrive => {
-                // Free drive letters (D to Z), derived from the drives already listed instead of asking the system.
-                let used: Vec<char> = self
-                    .active_view()
-                    .read(cx)
-                    .places
-                    .iter()
-                    .filter(|p| matches!(p.kind, PlaceKind::Drive { .. }))
-                    .filter_map(|p| p.path.to_string_lossy().chars().next())
-                    .map(|c| c.to_ascii_uppercase())
-                    .collect();
-                let letters = ('D'..='Z').filter(|c| !used.contains(c)).collect();
-                self.open_net_dialog(
-                    crate::net_dialog::NetDialogKind::Map { letters },
-                    None,
-                    window,
-                    cx,
-                );
-            }
+            SidebarAction::MapDrive => self.open_map_drive(window, cx),
             SidebarAction::DisconnectDrive(drive) => self.disconnect_drive(drive, cx),
             SidebarAction::EjectDrive(drive) => self.eject_drive(drive, cx),
             SidebarAction::ToggleSearchNetwork(path) => {

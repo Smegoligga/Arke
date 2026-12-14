@@ -9,7 +9,15 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::{
-    CloseHandle, ERROR_IO_PENDING, ERROR_PIPE_CONNECTED, HANDLE, HMODULE, HWND, WAIT_OBJECT_0,
+    CloseHandle, ERROR_IO_PENDING, ERROR_PIPE_CONNECTED, HANDLE, HLOCAL, HMODULE, HWND, LocalFree,
+    WAIT_OBJECT_0,
+};
+use windows::Win32::Security::Authorization::{
+    ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
+};
+use windows::Win32::Security::{
+    GetTokenInformation, PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES, TOKEN_QUERY, TOKEN_USER,
+    TokenUser,
 };
 use windows::Win32::Storage::FileSystem::{
     FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_FLAG_OVERLAPPED, PIPE_ACCESS_DUPLEX, ReadFile, WriteFile,
@@ -24,15 +32,16 @@ use windows::Win32::System::Pipes::{
     PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_WAIT,
 };
 use windows::Win32::System::Threading::{
-    CREATE_NO_WINDOW, CreateEventW, GetCurrentProcessId, OpenProcess, PROCESS_NAME_WIN32,
-    PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
+    CREATE_NO_WINDOW, CreateEventW, GetCurrentProcess, GetCurrentProcessId, OpenProcess,
+    OpenProcessToken, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+    QueryFullProcessImageNameW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     ASFW_ANY, AllowSetForegroundWindow, DispatchMessageW, MSG, MWMO_INPUTAVAILABLE,
     MsgWaitForMultipleObjectsEx, PM_REMOVE, PeekMessageW, PostQuitMessage, QS_ALLINPUT,
     TranslateMessage, WM_QUIT,
 };
-use windows::core::{HSTRING, PCWSTR, PWSTR};
+use windows::core::{HSTRING, Owned, PCWSTR, PWSTR};
 
 use crate::proto::{
     ClientMsg, DialogSync, EXE_SIDECAR_FILE, PICK_PIPE_PREFIX, Request, Response, ServerMsg,
@@ -72,6 +81,134 @@ impl Drop for OwnedHandle {
         // SAFETY: `self.0` is an owned Win32 kernel handle closed once on drop.
         let _ = unsafe { CloseHandle(self.0) };
     }
+}
+
+/// Security descriptor built from an SDDL string and freed with `LocalFree` on drop.
+struct SecurityDescriptor(PSECURITY_DESCRIPTOR);
+
+impl Drop for SecurityDescriptor {
+    fn drop(&mut self) {
+        // SAFETY: `self.0` was allocated by `ConvertStringSecurityDescriptorToSecurityDescriptorW`.
+        let _ = unsafe { LocalFree(Some(HLOCAL(self.0.0))) };
+    }
+}
+
+/// Accepts only purely numeric SID strings (`S-1-5-21-...`) before interpolating into SDDL.
+fn is_plain_sid(s: &str) -> bool {
+    let Some(rest) = s.strip_prefix("S-1-") else {
+        return false;
+    };
+    !rest.is_empty()
+        && s.len() <= 184
+        && rest
+            .split('-')
+            .all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// Returns the current process token's user SID string (shared between UAC elevated and standard
+/// split tokens of the same logged-in user).
+fn current_user_sid() -> Option<String> {
+    let mut token = HANDLE::default();
+    // SAFETY: `GetCurrentProcess` returns a pseudo-handle that does not need closing.
+    let process = unsafe { GetCurrentProcess() };
+    // SAFETY: `token` is a valid out pointer; closed via `OwnedHandle` below.
+    unsafe { OpenProcessToken(process, TOKEN_QUERY, &raw mut token) }.ok()?;
+    let token = OwnedHandle(token);
+    let mut len = 0u32;
+    // SAFETY: first call only queries required buffer size; `len` is validated below.
+    let _ = unsafe { GetTokenInformation(token.0, TokenUser, None, 0, &raw mut len) };
+    if len == 0 || len > 64 * 1024 {
+        return None;
+    }
+    let mut buf = vec![0u64; (len as usize).div_ceil(8)];
+    // SAFETY: `buf` is 8-byte aligned and holds at least `len` writable bytes.
+    unsafe {
+        GetTokenInformation(
+            token.0,
+            TokenUser,
+            Some(buf.as_mut_ptr().cast()),
+            len,
+            &raw mut len,
+        )
+    }
+    .ok()?;
+    // SAFETY: `GetTokenInformation(TokenUser)` initialized a `TOKEN_USER` at the start of `buf`.
+    let user = unsafe { &*buf.as_ptr().cast::<TOKEN_USER>() };
+    let mut text = PWSTR::null();
+    // SAFETY: `user.User.Sid` is valid for the lifetime of `buf`; `text` is freed via `Owned`.
+    unsafe { ConvertSidToStringSidW(user.User.Sid, &raw mut text) }.ok()?;
+    // SAFETY: `ConvertSidToStringSidW` allocated `text` with `LocalAlloc`; freed once on drop.
+    let owned_text = unsafe { Owned::new(HLOCAL(text.0.cast())) };
+    // SAFETY: `text` is a valid NUL-terminated UTF-16 string until `owned_text` drops.
+    let sid = unsafe { text.to_string() }.ok();
+    drop(owned_text);
+    sid.filter(|s| is_plain_sid(s))
+}
+
+/// Builds a security descriptor allowing SYSTEM, Administrators, and the current user's
+/// Medium-Integrity `arke.exe` (even when this DLL runs inside an elevated Administrator app) to
+/// connect to the picker pipe, while blocking Low-Integrity sandboxes and other users.
+fn picker_pipe_sd() -> Option<SecurityDescriptor> {
+    let sid = current_user_sid()?;
+    let sddl = HSTRING::from(format!(
+        "D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;GA;;;{sid})S:(ML;;NW;;;ME)"
+    ));
+    let mut sd = PSECURITY_DESCRIPTOR::default();
+    // SAFETY: `sddl` is a NUL-terminated UTF-16 string; `sd` is freed by `SecurityDescriptor`.
+    unsafe {
+        ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            &sddl,
+            SDDL_REVISION_1,
+            &raw mut sd,
+            None,
+        )
+    }
+    .ok()?;
+    Some(SecurityDescriptor(sd))
+}
+
+/// Creates the local-only picker named pipe, applying [`picker_pipe_sd`] so Medium-Integrity
+/// `arke.exe` can connect even when the host app runs elevated; falls back to the process default
+/// descriptor for Low-Integrity callers that cannot assign a Medium label.
+fn create_picker_pipe(pipe_name: &HSTRING) -> OwnedHandle {
+    let open_mode = PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED | FILE_FLAG_FIRST_PIPE_INSTANCE;
+    let pipe_mode = PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS;
+    if let Some(sd) = picker_pipe_sd() {
+        let sa = SECURITY_ATTRIBUTES {
+            nLength: u32::try_from(size_of::<SECURITY_ATTRIBUTES>()).unwrap_or(0),
+            lpSecurityDescriptor: sd.0.0,
+            bInheritHandle: false.into(),
+        };
+        // SAFETY: `pipe_name` is valid UTF-16 and `sa` points to live `sd` for this call.
+        let handle = unsafe {
+            CreateNamedPipeW(
+                pipe_name,
+                open_mode,
+                pipe_mode,
+                1,
+                64 << 10,
+                64 << 10,
+                0,
+                Some(&raw const sa),
+            )
+        };
+        if !handle.is_invalid() {
+            return OwnedHandle(handle);
+        }
+    }
+    // SAFETY: fallback using the calling process's default security descriptor.
+    OwnedHandle(unsafe {
+        CreateNamedPipeW(
+            pipe_name,
+            open_mode,
+            pipe_mode,
+            1,
+            64 << 10,
+            64 << 10,
+            0,
+            None,
+        )
+    })
 }
 
 /// Waits for `event` while pumping messages on the current UI thread.
@@ -292,19 +429,7 @@ pub(crate) fn pick(
     };
 
     let pipe_name = HSTRING::from(name.as_str());
-    // SAFETY: `pipe_name` is a NUL-terminated UTF-16 string; local-only first instance pipe.
-    let pipe = OwnedHandle(unsafe {
-        CreateNamedPipeW(
-            &pipe_name,
-            PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED | FILE_FLAG_FIRST_PIPE_INSTANCE,
-            PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
-            1,
-            64 << 10,
-            64 << 10,
-            0,
-            None,
-        )
-    });
+    let pipe = create_picker_pipe(&pipe_name);
     if pipe.0.is_invalid() {
         return None;
     }
@@ -383,8 +508,9 @@ pub(crate) fn pick(
 
 #[cfg(test)]
 mod tests {
-    use super::same_file;
+    use super::{create_picker_pipe, current_user_sid, is_plain_sid, picker_pipe_sd, same_file};
     use std::path::Path;
+    use windows::core::HSTRING;
 
     #[test]
     fn same_file_handles_case_and_verbatim_prefix() {
@@ -392,5 +518,24 @@ mod tests {
             Path::new(r"C:\Windows\notepad.exe"),
             Path::new(r"\\?\c:\windows\NOTEPAD.EXE")
         ));
+    }
+
+    #[test]
+    fn cross_il_pipe_sd_validates_sid_and_creates_pipe() {
+        assert!(is_plain_sid(
+            "S-1-5-21-1004336348-1177238915-682003330-1001"
+        ));
+        assert!(!is_plain_sid("S-1-5-18)(A;;GA;;;WD"));
+        assert!(!is_plain_sid("WD"));
+        let sid = current_user_sid().expect("current process user SID");
+        assert!(is_plain_sid(&sid));
+        assert!(picker_pipe_sd().is_some());
+
+        let name = HSTRING::from(format!(
+            r"\\.\pipe\arke-pick-sd-test-{}",
+            std::process::id()
+        ));
+        let pipe = create_picker_pipe(&name);
+        assert!(!pipe.0.is_invalid());
     }
 }

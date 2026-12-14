@@ -159,7 +159,17 @@ pub(crate) enum MenuCommand {
     Cut,
     Copy,
     Paste,
+    /// Paste clipboard files as NTFS Hard Links (files on same volume).
+    PasteHardLink,
+    /// Paste clipboard folders as NTFS Directory Junctions (no admin required).
+    PasteJunction,
+    /// Paste clipboard items as Symbolic Links.
+    PasteSymlink,
     Rename,
+    /// Open the PowerRename-style batch rename dialog (Shift+F2).
+    BatchRename,
+    /// Mount a virtual disk image (`.iso`, `.vhd`, `.vhdx`) via `virtdisk.dll`.
+    MountImage,
     Delete,
     /// Delete's key with Shift: no Recycle Bin, after asking (Shift+Delete).
     DeleteForever,
@@ -340,8 +350,8 @@ const fn glyph_for(command: MenuCommand) -> Option<Icon> {
         C::OpenInNewWindow | C::DropShortcut | C::NewShortcut => Icon::External,
         C::Cut | C::DropMove | C::MoveToPeer => Icon::Cut,
         C::Copy | C::CopyAddress | C::DropCopy | C::CopyToPeer | C::CopyText => Icon::Copy,
-        C::Paste => Icon::Paste,
-        C::Rename | C::EditAddress => Icon::Rename,
+        C::Paste | C::PasteHardLink | C::PasteJunction | C::PasteSymlink => Icon::Paste,
+        C::Rename | C::BatchRename | C::EditAddress => Icon::Rename,
         C::Delete | C::DeleteForever | C::ClearHistory | C::DropRecycle | C::DropDelete => {
             Icon::Trash
         }
@@ -364,7 +374,7 @@ const fn glyph_for(command: MenuCommand) -> Option<Icon> {
         C::OpenWith(_) | C::OpenWithType(_) | C::ChooseApp => Icon::OpenWith,
         C::ImportSettings => Icon::Settings,
         C::SetBackground => Icon::Image,
-        C::KeepOnDevice => Icon::Drive,
+        C::KeepOnDevice | C::MountImage => Icon::Drive,
         C::OpenFileLocation | C::OpenHitLocation | C::GoToLinkTarget => Icon::Folder,
         C::ToggleSearchNetwork | C::SearchInFolder => Icon::Search,
         C::FreeUpSpace => Icon::Cloud,

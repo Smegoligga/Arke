@@ -13,6 +13,7 @@
     )
 )]
 
+pub mod bulk_rename;
 pub mod dedup;
 pub mod inspect;
 pub mod offline;

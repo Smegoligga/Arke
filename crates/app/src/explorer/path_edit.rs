@@ -10,6 +10,15 @@ use gpui::{App, Context, Entity, FocusHandle, Focusable, Window};
 use super::{AppEvent, Explorer, FocusPathBar, TypingIn, spawn_thread};
 use crate::text_input::{InputEvent, TextInput};
 
+/// Returns `true` when `typed` addresses Windows Network Neighborhood (`shell:NetworkPlacesFolder`
+/// or `::{F02C1A0D-BE21-4350-88B0-7367FC96EF3C}`), so Arke opens its own LAN Discovery page.
+fn is_network_namespace(typed: &str) -> bool {
+    let clean = arke_core::path::unquote(typed).trim();
+    clean.eq_ignore_ascii_case("shell:NetworkPlacesFolder")
+        || clean.eq_ignore_ascii_case("::{F02C1A0D-BE21-4350-88B0-7367FC96EF3C}")
+        || clean.eq_ignore_ascii_case("shell:::{F02C1A0D-BE21-4350-88B0-7367FC96EF3C}")
+}
+
 /// What File Explorer is to be given for `typed` when it names one of the shell's own places by
 /// prefix (`shell:Downloads`, `::{CLSID}`, `shell:::{CLSID}`) and Arke has no page for it (#504);
 /// `None` for anything else, and for the few places Arke does show (Home, the Recycle Bin), which
@@ -80,7 +89,10 @@ impl Explorer {
         let text = self
             .display_path()
             .filter(|_| !self.path_bar.on_home())
-            .map_or_default(|p| p.display().to_string());
+            .map_or_default(|p| {
+                arke_core::archive_path::ArchivePath::from_path(p)
+                    .map_or_else(|| p.display().to_string(), |ap| ap.display_string())
+            });
         self.path_bar.editing = true;
         self.path_bar.begin_edit(text, cx);
         let focus = self.path_bar.input.read(cx).focus_handle(cx);
@@ -171,6 +183,15 @@ impl Explorer {
             return;
         }
         let expanded = self.services.shell.expand_env(&text);
+        if is_network_namespace(&expanded) {
+            cx.emit(super::ExplorerEvent::OpenNetwork);
+            return;
+        }
+        // Resolve `shell:<Name>` Known Folders (Startup, SendTo, Fonts, ...) straight into Arke.
+        if let Some(known) = crate::platform::sys::resolve_shell_uri(&expanded) {
+            self.open_from_path_bar(known, cx);
+            return;
+        }
         // `shell:...` and `::{CLSID}`: Explorer's places Arke can't list (#504).
         if let Some(arg) = namespace_argument(&expanded) {
             self.open_namespace(arg, cx);
@@ -213,6 +234,7 @@ impl Explorer {
         if rooted
             || self.path_bar.on_home()
             || arke_core::remote::is_remote(target)
+            || arke_core::archive_path::is_archive_path(target)
             || arke_core::net::server_of(target).is_some()
             || self.locked_elsewhere(target)
         {

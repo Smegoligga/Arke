@@ -1009,6 +1009,22 @@ const SHARED_STATE: &[(&str, &str)] = &[
         "display preference: set only in prefs::apply, which bumps prefs::Revision",
     ),
     (
+        "prefs.rs SHOW_DATE_TAKEN",
+        "display preference: set only in prefs::apply, which bumps prefs::Revision",
+    ),
+    (
+        "prefs.rs SHOW_DURATION",
+        "display preference: set only in prefs::apply, which bumps prefs::Revision",
+    ),
+    (
+        "prefs.rs SHOW_BITRATE",
+        "display preference: set only in prefs::apply, which bumps prefs::Revision",
+    ),
+    (
+        "prefs.rs SHOW_CLOUD_STATUS",
+        "display preference: set only in prefs::apply, which bumps prefs::Revision",
+    ),
+    (
         "prefs.rs SHOW_EXTENSION",
         "display preference: set only in prefs::apply, which bumps prefs::Revision",
     ),
@@ -1244,6 +1260,14 @@ const SHARED_STATE: &[(&str, &str)] = &[
     (
         "workspace/tabghost.rs SHOWN",
         "a tab drag; GPUI refreshes the window on every move of a drag",
+    ),
+    (
+        "explorer/preview/plugins.rs MANIFEST_CACHE",
+        "cached plugin manifests read on background preview threads and on Settings refresh",
+    ),
+    (
+        "explorer/preview/plugins.rs POOL",
+        "out-of-process preview plugin workers, touched only on background preview threads",
     ),
 ];
 

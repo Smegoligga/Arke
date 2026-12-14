@@ -30,7 +30,7 @@ impl Explorer {
     /// Asks in the background how the folder at `path`, which just failed to list, stands; the
     /// answer comes back as [`AppEvent::FolderAccess`]. Nothing for servers and phones.
     pub(super) fn ask_folder_access(&self, path: PathBuf) {
-        if arke_core::remote::is_remote(&path) {
+        if arke_core::remote::is_remote(&path) || arke_core::archive_path::is_archive_path(&path) {
             return;
         }
         let shell = Arc::clone(&self.services.shell);

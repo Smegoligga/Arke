@@ -71,6 +71,7 @@ mod load;
 mod office;
 mod pane;
 mod pdf_pane;
+pub(crate) mod plugins;
 mod quick_look;
 mod select;
 mod text;
@@ -204,6 +205,8 @@ pub(crate) enum PreviewBody {
         palette: Vec<[u8; 3]>,
         /// Photoshop canvas header info (`.psd` / `.psb`).
         design: Option<arke_core::design::PsdInfo>,
+        /// Metadata and page state when rendered by an external preview plugin.
+        plugin: Option<PluginPreview>,
     },
     /// Text and code: lines with highlight ranges, read as they come into view
     Text {
@@ -281,6 +284,8 @@ pub(crate) enum PreviewData {
         palette: Vec<[u8; 3]>,
         /// Photoshop canvas header info (`.psd` / `.psb`).
         design: Option<arke_core::design::PsdInfo>,
+        /// Metadata and page state when rendered by an external preview plugin.
+        plugin: Option<PluginPreview>,
     },
     Text(TextHead),
     /// A PDF page rendered for `target`
@@ -337,6 +342,18 @@ impl PdfView {
     pub(crate) fn turning_to(&self) -> u32 {
         self.pending.map_or(self.page, |(page, _)| page)
     }
+}
+
+/// Page and metadata state for an image rendered by an installed preview plugin.
+#[derive(Clone, Debug)]
+pub(crate) struct PluginPreview {
+    pub(crate) plugin_id: String,
+    pub(crate) plugin_name: String,
+    pub(crate) page: u32,
+    pub(crate) pages: u32,
+    pub(crate) meta: Vec<(String, String)>,
+    pub(crate) pending_page: Option<u32>,
+    pub(crate) page_serial: u64,
 }
 
 /// Where Quick Look goes for a page key.
@@ -773,7 +790,10 @@ impl Explorer {
         let item = (program.is_some() && !self.quick_look.open)
             .then(|| self.item_target(true))
             .flatten()
-            .filter(|(path, _)| !arke_core::remote::is_remote(path));
+            .filter(|(path, _)| {
+                !arke_core::remote::is_remote(path)
+                    && !arke_core::archive_path::is_archive_path(path)
+            });
         let (Some(program), Some((item, _))) = (program, item) else {
             self.toggle_quick_look(cx);
             return;
@@ -818,10 +838,9 @@ impl Explorer {
         if store.settings.external_preview_switch.trim().is_empty() {
             return;
         }
-        let Some((path, _)) = self
-            .item_target(true)
-            .filter(|(path, _)| !arke_core::remote::is_remote(path))
-        else {
+        let Some((path, _)) = self.item_target(true).filter(|(path, _)| {
+            !arke_core::remote::is_remote(path) && !arke_core::archive_path::is_archive_path(path)
+        }) else {
             return;
         };
         let look = &self.external_look;

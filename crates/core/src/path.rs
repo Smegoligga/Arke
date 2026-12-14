@@ -14,6 +14,15 @@ pub fn resolve_input(current: &Path, input: &str) -> Option<PathBuf> {
     if let Some(url) = crate::remote::RemoteUrl::parse_input(trimmed) {
         return Some(url.to_path());
     }
+    if let Some(ap) = crate::archive_path::ArchivePath::from_path(Path::new(trimmed)) {
+        return Some(ap.to_path());
+    }
+    // Relative input inside an archive stays in that archive (or exits on `..`).
+    if let Some(here) = crate::archive_path::ArchivePath::from_path(current)
+        && !is_local_absolute(trimmed)
+    {
+        return Some(here.resolve_relative(trimmed));
+    }
     // Relative input inside a remote folder stays on that server; a local absolute path
     // (`C:\Windows`, `D:\`, `\\server\share`, `\\?\C:\x`) goes to that local location (#1343).
     if let Some(here) = crate::remote::RemoteUrl::from_path(current)
@@ -39,7 +48,11 @@ pub fn resolve_input(current: &Path, input: &str) -> Option<PathBuf> {
     } else {
         current.join(p)
     };
-    Some(normalize(&joined))
+    let normalized = normalize(&joined);
+    if let Some(ap) = crate::archive_path::ArchivePath::from_local_nested(&normalized) {
+        return Some(ap.to_path());
+    }
+    Some(normalized)
 }
 
 /// Whether typed text names a local absolute location whatever folder is open: a drive path or
@@ -60,6 +73,9 @@ fn is_local_absolute(text: &str) -> bool {
 pub fn normalize(path: &Path) -> PathBuf {
     if let Some(url) = crate::remote::RemoteUrl::from_path(path) {
         return url.to_path();
+    }
+    if let Some(ap) = crate::archive_path::ArchivePath::from_path(path) {
+        return ap.to_path();
     }
     // `\\server` has no prefix in `std::path`, so rebuilding it from components would drop a
     // backslash.
@@ -88,6 +104,9 @@ pub fn parent(path: &Path) -> Option<PathBuf> {
     if let Some(url) = crate::remote::RemoteUrl::from_path(path) {
         return url.parent().map(|u| u.to_path());
     }
+    if let Some(ap) = crate::archive_path::ArchivePath::from_path(path) {
+        return ap.parent();
+    }
     if crate::net::bare_server(path).is_some() {
         return None;
     }
@@ -110,6 +129,9 @@ pub fn parent(path: &Path) -> Option<PathBuf> {
 /// Name of the item in its parent folder: the last component, or the share name of a UNC share
 /// root (`\\server\docs` -> `docs`, which is what its server lists). `None` for drive roots.
 pub fn leaf_name(path: &Path) -> Option<String> {
+    if let Some(ap) = crate::archive_path::ArchivePath::from_path(path) {
+        return Some(ap.name());
+    }
     if let Some(name) = path.file_name() {
         return Some(name.to_string_lossy().into_owned());
     }
@@ -138,6 +160,9 @@ pub fn unquote(input: &str) -> &str {
 pub fn breadcrumbs(path: &Path) -> Vec<(String, PathBuf)> {
     if let Some(url) = crate::remote::RemoteUrl::from_path(path) {
         return url.breadcrumbs();
+    }
+    if let Some(ap) = crate::archive_path::ArchivePath::from_path(path) {
+        return ap.breadcrumbs();
     }
     if let Some(server) = crate::net::bare_server(path) {
         return vec![(server.to_string(), normalize(path))];
@@ -311,6 +336,9 @@ pub fn key(path: &Path) -> String {
             .to_string_lossy()
             .into_owned();
     }
+    if let Some(ap) = crate::archive_path::ArchivePath::from_path(path) {
+        return ap.key();
+    }
     local_key(&path.to_string_lossy())
 }
 
@@ -372,7 +400,9 @@ pub fn key_within(inner: &str, outer: &str) -> bool {
     if outer.is_empty() {
         return false;
     }
-    let sep = if crate::remote::is_remote(Path::new(outer)) {
+    let sep = if crate::remote::is_remote(Path::new(outer))
+        || crate::archive_path::is_archive_path(Path::new(outer))
+    {
         '/'
     } else {
         SEP
@@ -451,6 +481,13 @@ pub fn apply_move(base: &Path, step: &PathMove) -> Option<PathBuf> {
                 url = url.parent()?;
             }
             Some(url.to_path())
+        }
+        PathMove::Up(levels) if crate::archive_path::is_archive_path(base) => {
+            let mut cur = base.to_path_buf();
+            for _ in 0..*levels {
+                cur = parent(&cur)?;
+            }
+            Some(cur)
         }
         PathMove::Up(levels) => {
             let mut out = normalize(base);

@@ -464,7 +464,12 @@ impl DragPreview {
         let count = paths.len();
         let first = paths.first().cloned();
         let shelf = dragged.shelf.is_some();
-        if paths.iter().any(|p| arke_core::remote::is_remote(p)) {
+        if paths
+            .iter()
+            .any(|p| arke_core::archive_path::is_archive_path(p))
+        {
+            // Virtual archive items transfer inside Arke directly without OS drag-out.
+        } else if paths.iter().any(|p| arke_core::remote::is_remote(p)) {
             if let Some(source) = dragged.source.upgrade() {
                 Self::stage_remote(paths, id, shelf, &source.read(cx).services.clone(), cx);
             }
@@ -1238,7 +1243,9 @@ impl FileDrag {
         if target == Target::Program {
             // A program opens files on disk, and not itself.
             let useful = !self.paths.is_empty()
-                && !self.paths.iter().any(|p| arke_core::remote::is_remote(p))
+                && !self.paths.iter().any(|p| {
+                    arke_core::remote::is_remote(p) || arke_core::archive_path::is_archive_path(p)
+                })
                 && !into_itself(&self.paths, dest);
             return (useful, false);
         }

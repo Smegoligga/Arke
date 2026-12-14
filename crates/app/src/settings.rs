@@ -721,6 +721,10 @@ pub(crate) struct ColumnWidths {
     pub(crate) attributes: Option<u16>,
     pub(crate) link_target: Option<u16>,
     pub(crate) dimensions: Option<u16>,
+    pub(crate) date_taken: Option<u16>,
+    pub(crate) duration: Option<u16>,
+    pub(crate) bitrate: Option<u16>,
+    pub(crate) cloud_status: Option<u16>,
     pub(crate) location: Option<u16>,
     /// Keys this version doesn't know, such as a later version's: kept and written back as they
     /// were, as [`Settings::other`] is.
@@ -741,6 +745,10 @@ impl ColumnWidths {
             Col::Attributes => self.attributes,
             Col::LinkTarget => self.link_target,
             Col::Dimensions => self.dimensions,
+            Col::DateTaken => self.date_taken,
+            Col::Duration => self.duration,
+            Col::Bitrate => self.bitrate,
+            Col::CloudStatus => self.cloud_status,
             Col::Location => self.location,
         }
     }
@@ -757,6 +765,10 @@ impl ColumnWidths {
             Col::Attributes => &mut self.attributes,
             Col::LinkTarget => &mut self.link_target,
             Col::Dimensions => &mut self.dimensions,
+            Col::DateTaken => &mut self.date_taken,
+            Col::Duration => &mut self.duration,
+            Col::Bitrate => &mut self.bitrate,
+            Col::CloudStatus => &mut self.cloud_status,
             Col::Location => &mut self.location,
         };
         *slot = width;
@@ -1070,6 +1082,9 @@ pub(crate) struct Settings {
     /// With `open_folders_in_arke`, Win+E and File Explorer started from the taskbar or Start
     /// (the same verb) open Arke too. Off: File Explorer started on purpose stays File Explorer.
     pub(crate) win_e_opens_arke: bool,
+    /// Double-clicking an archive file (`.zip`, `.7z`, `.rar`, `.tar.*`) opens it inside Arke as
+    /// a virtual folder instead of launching an external archiver.
+    pub(crate) browse_archives: bool,
     /// Use Arke instead of Windows' native Open / Save file dialogs (`arke_dialog.dll` per-user
     /// COM proxy).
     pub(crate) replace_file_dialogs: bool,
@@ -1179,6 +1194,10 @@ pub(crate) struct Settings {
     pub(crate) show_attributes: bool,
     pub(crate) show_link_target: bool,
     pub(crate) show_dimensions: bool,
+    pub(crate) show_date_taken: bool,
+    pub(crate) show_duration: bool,
+    pub(crate) show_bitrate: bool,
+    pub(crate) show_cloud_status: bool,
     /// Details columns after Name, left to right, as dragged in the header (`prefs::Col` keys).
     /// Unknown keys are ignored and missing columns keep their default place, so files from
     /// other versions still load.
@@ -1367,6 +1386,7 @@ impl Default for Settings {
             keep_running: true,
             open_folders_in_arke: false,
             win_e_opens_arke: false,
+            browse_archives: true,
             replace_file_dialogs: false,
             dialog_windows_apps: Vec::new(),
             dialog_folders: std::collections::BTreeMap::new(),
@@ -1413,6 +1433,10 @@ impl Default for Settings {
             show_attributes: false,
             show_link_target: false,
             show_dimensions: false,
+            show_date_taken: false,
+            show_duration: false,
+            show_bitrate: false,
+            show_cloud_status: false,
             column_order: Vec::new(),
             decimal_sizes: false,
             kb_sizes: false,
@@ -3963,8 +3987,12 @@ mod tests {
             keys("/column_widths"),
             [
                 "attributes",
+                "bitrate",
+                "cloud_status",
                 "created",
+                "date_taken",
                 "dimensions",
+                "duration",
                 "extension",
                 "link_target",
                 "location",

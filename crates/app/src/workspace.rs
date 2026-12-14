@@ -29,6 +29,7 @@ use crate::theme::{self, UiFont as _};
 
 mod arrange;
 mod brand_menu;
+mod bulk_rename_modal;
 mod catalog_modal;
 mod catalog_page;
 mod dedup_page;
@@ -42,6 +43,7 @@ mod home_page;
 mod look;
 pub(crate) mod menuprefs;
 mod nav;
+mod network_page;
 mod offline_page;
 mod pages;
 mod palette_overlay;

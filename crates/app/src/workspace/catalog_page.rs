@@ -42,6 +42,8 @@ pub(crate) enum CatalogSource {
     Tag(TagId),
     /// A manual collection or dynamic smart folder.
     Collection(CollectionId),
+    /// A resolved Windows Library (`.library-ms`) aggregating one or more folders.
+    Library { name: String, folders: Vec<PathBuf> },
 }
 
 /// One resolved row shown in the catalog page.
@@ -182,31 +184,43 @@ impl CatalogView {
 
     /// Title and accent color for this view's header & tab.
     fn header_info(&self, cx: &App) -> (String, TagColor, Option<String>) {
-        let Some(store) = CatalogStore::try_global(cx) else {
-            return (t!("catalog.tags").into_owned(), TagColor::Blue, None);
-        };
-        let cat = store.read(cx);
-        match self.source {
-            CatalogSource::Tag(id) => cat.data().tag(id).map_or_else(
-                || (t!("catalog.tags").into_owned(), TagColor::Blue, None),
-                |tag| (tag.name.clone(), tag.color, None),
-            ),
-            CatalogSource::Collection(id) => cat.data().collection(id).map_or_else(
-                || (t!("catalog.collections").into_owned(), TagColor::Blue, None),
-                |col| {
-                    let sub = match &col.kind {
-                        CollectionKind::Manual { .. } => None,
-                        CollectionKind::Smart { query, scope } => {
-                            let scope_txt = match scope {
-                                SmartScope::AllDrives => t!("catalog.smart_scope_all").into_owned(),
-                                SmartScope::Folder { path } => path.display().to_string(),
-                            };
-                            Some(format!("{query}  ·  {scope_txt}"))
-                        }
-                    };
-                    (col.name.clone(), col.color, sub)
-                },
-            ),
+        match &self.source {
+            CatalogSource::Library { name, folders } => {
+                let sub = t!("win_library.folder_count", count = folders.len()).into_owned();
+                (name.clone(), TagColor::Amber, Some(sub))
+            }
+            CatalogSource::Tag(id) => {
+                let Some(store) = CatalogStore::try_global(cx) else {
+                    return (t!("catalog.tags").into_owned(), TagColor::Blue, None);
+                };
+                store.read(cx).data().tag(*id).map_or_else(
+                    || (t!("catalog.tags").into_owned(), TagColor::Blue, None),
+                    |tag| (tag.name.clone(), tag.color, None),
+                )
+            }
+            CatalogSource::Collection(id) => {
+                let Some(store) = CatalogStore::try_global(cx) else {
+                    return (t!("catalog.collections").into_owned(), TagColor::Blue, None);
+                };
+                store.read(cx).data().collection(*id).map_or_else(
+                    || (t!("catalog.collections").into_owned(), TagColor::Blue, None),
+                    |col| {
+                        let sub = match &col.kind {
+                            CollectionKind::Manual { .. } => None,
+                            CollectionKind::Smart { query, scope } => {
+                                let scope_txt = match scope {
+                                    SmartScope::AllDrives => {
+                                        t!("catalog.smart_scope_all").into_owned()
+                                    }
+                                    SmartScope::Folder { path } => path.display().to_string(),
+                                };
+                                Some(format!("{query}  ·  {scope_txt}"))
+                            }
+                        };
+                        (col.name.clone(), col.color, sub)
+                    },
+                )
+            }
         }
     }
 
@@ -251,6 +265,20 @@ impl CatalogView {
         self.serial += 1;
         let serial = self.serial;
         let cancel = self.next_cancel();
+        match &self.source {
+            CatalogSource::Library { folders, .. } => {
+                let folders = folders.clone();
+                let snapshot = CatalogStore::try_global(cx).map(|s| s.read(cx).snapshot());
+                self.spawn_rows_load(
+                    serial,
+                    "win-library-load",
+                    move || load_library_rows(&folders, snapshot.as_deref(), &cancel),
+                    cx,
+                );
+                return;
+            }
+            CatalogSource::Tag(_) | CatalogSource::Collection(_) => {}
+        }
         let Some(store) = CatalogStore::try_global(cx) else {
             self.rows.clear();
             self.visible = Arc::from([]);
@@ -310,6 +338,7 @@ impl CatalogView {
                     }
                 }
             }
+            CatalogSource::Library { .. } => {}
         }
     }
 
@@ -399,17 +428,20 @@ impl CatalogView {
 
     fn remove_item(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         let store = CatalogStore::global(cx);
-        match self.source {
+        match &self.source {
             CatalogSource::Tag(id) => {
+                let id = *id;
                 store.update(cx, |cat, cx| {
                     cat.remove_tag_from(&[path], id, cx);
                 });
             }
             CatalogSource::Collection(id) => {
+                let id = *id;
                 store.update(cx, |cat, cx| {
                     cat.remove_from_collection(id, &[path], cx);
                 });
             }
+            CatalogSource::Library { .. } => {}
         }
     }
 
@@ -456,6 +488,56 @@ fn resolve_one(path: PathBuf, snapshot: &arke_catalog::store::CatalogData) -> Re
             note,
         }
     }
+}
+
+/// Lists direct items across every member folder of a Windows Library (folders first, then natural
+/// name order). Runs on a background thread.
+fn load_library_rows(
+    folders: &[PathBuf],
+    snapshot: Option<&arke_catalog::store::CatalogData>,
+    cancel: &AtomicBool,
+) -> Vec<ResolvedRow> {
+    let mut rows = Vec::new();
+    for folder in folders {
+        if cancel.load(Ordering::Relaxed) {
+            break;
+        }
+        let Ok(rd) = std::fs::read_dir(folder) else {
+            continue;
+        };
+        for entry in rd.flatten() {
+            if cancel.load(Ordering::Relaxed) {
+                break;
+            }
+            let path = entry.path();
+            let (name, parent) = split_display_path(&path);
+            let note = snapshot
+                .and_then(|s| s.note_for(&path))
+                .map(SharedString::from);
+            let Ok(meta) = entry.metadata() else {
+                continue;
+            };
+            let is_dir = meta.is_dir();
+            let kind = kind_for_path(&path, is_dir);
+            rows.push(ResolvedRow {
+                path,
+                name: name.into(),
+                parent: parent.into(),
+                kind,
+                is_dir,
+                size: if is_dir { 0 } else { meta.len() },
+                modified: modified_unix(&meta),
+                exists: true,
+                note,
+            });
+        }
+    }
+    rows.sort_by(|a, b| {
+        b.is_dir.cmp(&a.is_dir).then_with(|| {
+            arke_core::sort::natural_cmp(&a.name.to_lowercase(), &b.name.to_lowercase())
+        })
+    });
+    rows
 }
 
 fn evaluate_catalog_smart(
@@ -808,24 +890,60 @@ impl CatalogView {
         }
         out
     }
+
+    fn render_library_bar(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let CatalogSource::Library { folders, .. } = &self.source else {
+            return None;
+        };
+        Some(
+            div()
+                .flex_none()
+                .px(theme::s_16())
+                .py(theme::s_8())
+                .border_b_1()
+                .border_color(theme::line())
+                .bg(theme::frame())
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap(theme::s_6())
+                .children(folders.iter().enumerate().map(|(ix, folder)| {
+                    let target = folder.clone();
+                    let label = folder.display().to_string();
+                    Button::new(("lib-folder", ix), label)
+                        .size(ButtonSize::Small)
+                        .variant(ButtonVariant::Quiet)
+                        .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
+                            cx.emit(CatalogPageEvent::Open {
+                                path: target.clone(),
+                                is_dir: true,
+                            });
+                        }))
+                }))
+                .into_any_element(),
+        )
+    }
 }
 
 impl Render for CatalogView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let (title, color, subtitle) = self.header_info(cx);
-        let can_remove = match self.source {
+        let can_remove = match &self.source {
             CatalogSource::Tag(_) => true,
             CatalogSource::Collection(id) => CatalogStore::try_global(cx).is_some_and(|s| {
                 s.read(cx)
                     .data()
-                    .collection(id)
+                    .collection(*id)
                     .is_some_and(|c| matches!(c.kind, CollectionKind::Manual { .. }))
             }),
+            CatalogSource::Library { .. } => false,
         };
-        let remove_tip = match self.source {
+        let remove_tip = match &self.source {
             CatalogSource::Tag(_) => t!("catalog.remove_tag").into_owned(),
             CatalogSource::Collection(_) => t!("catalog.remove_from_collection").into_owned(),
+            CatalogSource::Library { .. } => String::new(),
         };
+        let library_bar = self.render_library_bar(cx);
         let count = self.visible.len();
         let body: AnyElement = if count == 0 && !self.loading {
             div()
@@ -879,6 +997,7 @@ impl Render for CatalogView {
             .flex_col()
             .bg(theme::paper())
             .child(self.render_header(title, color, subtitle, count, window, cx))
+            .children(library_bar)
             .when_some(self.notice.clone(), |d, notice| {
                 d.child(
                     div()
@@ -938,6 +1057,17 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         self.open_catalog_source(CatalogSource::Collection(id), new_tab, window, cx);
+    }
+
+    /// Opens a resolved Windows Library (`.library-ms`) aggregating multiple folders.
+    pub(super) fn open_windows_library(
+        &mut self,
+        name: String,
+        folders: Vec<PathBuf>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_catalog_source(CatalogSource::Library { name, folders }, false, window, cx);
     }
 
     fn open_catalog_source(

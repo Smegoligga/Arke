@@ -72,6 +72,25 @@ struct NetDialogSlot {
 }
 
 impl Workspace {
+    /// Opens Arke's "Connect / Map network location" dialog with unused drive letters D–Z.
+    pub(in crate::workspace) fn open_map_drive(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let used: Vec<char> = self
+            .active_view()
+            .read(cx)
+            .places
+            .iter()
+            .filter(|p| matches!(p.kind, crate::shell::PlaceKind::Drive { .. }))
+            .filter_map(|p| p.path.to_string_lossy().chars().next())
+            .map(|c| c.to_ascii_uppercase())
+            .collect();
+        let letters = ('D'..='Z').filter(|c| !used.contains(c)).collect();
+        self.open_net_dialog(NetDialogKind::Map { letters }, None, window, cx);
+    }
+
     /// Opens Arke's network login/connect dialog.
     pub(crate) fn open_net_dialog(
         &mut self,

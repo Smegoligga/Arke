@@ -49,12 +49,12 @@ pub(crate) use arke_platform::windows::{
     windows_version,
 };
 pub(crate) use arke_platform::windows::{
-    app_id, bitlocker, cloud, devnotify, dialog_reg, dialog_window, dragimage, e_hook, eject,
-    elevation, external_pipe, fast_copy, fast_recycle, fileops, folder_visit, hotkey, http, icons,
-    jumplist, long_path, menu, menu_parts, net, open_together, open_with, openinfolder, optical,
-    packaged, pdf, picker, process, program_drop, quick_access, recycle, redirection_guard,
-    registry, shell_drop, shell_new, shell_notify, takeover, taskbar_progress, text, to_explorer,
-    tray, viewsite, virtual_drop,
+    app_id, bitlocker, cloud, devnotify, dialog_machine, dialog_reg, dialog_window, dragimage,
+    e_hook, eject, elevation, external_pipe, fast_copy, fast_recycle, fileops, folder_visit,
+    hotkey, http, icons, jumplist, long_path, menu, menu_parts, net, open_together, open_with,
+    openinfolder, optical, packaged, pdf, picker, process, program_drop, quick_access, recycle,
+    redirection_guard, registry, shell_drop, shell_new, shell_notify, takeover, taskbar_progress,
+    text, to_explorer, tray, viewsite, virtual_drop,
 };
 #[cfg(test)]
 pub(crate) use arke_platform::windows::{long_tempdir, set_file_times};

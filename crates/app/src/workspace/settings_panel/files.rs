@@ -8,7 +8,7 @@ use gpui::{AnyElement, ClickEvent, Context, Entity, Focusable as _, Window, div,
 use rust_i18n::t;
 
 use super::rows::{card, choice, command_field, set, sub_row, sub_row_with, switch, text_button};
-use super::{Page, SettingsPanel};
+use super::{Page, SettingsEvent, SettingsPanel};
 use crate::assets::Icon;
 use crate::explorer::drop_policy::DragDefault;
 use crate::settings::{NavScope, Settings, SettingsStore};
@@ -87,6 +87,14 @@ on_off_row!(
     Some(t!("settings.folder_sizes_desc")),
     "folder-sizes",
     folder_sizes
+);
+on_off_row!(
+    browse_archives,
+    Icon::Folder,
+    t!("archive_browse.setting_title"),
+    Some(t!("archive_browse.setting_desc")),
+    "browse-archives",
+    browse_archives
 );
 
 /// "Show thumbnails"; network locations have a line of their own under it.
@@ -343,6 +351,118 @@ pub(super) fn external_copy(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> An
         None,
         command_field((input, focused)),
     )
+}
+
+/// Probes installed preview plugins off the UI thread so `render()` performs zero disk I/O.
+pub(super) fn probe_preview_plugins(cx: &mut Context<SettingsPanel>) {
+    let (tx, rx) = flume::bounded(1);
+    crate::explorer::spawn_thread("preview-plugins-scan", move || {
+        crate::explorer::preview_plugins::invalidate_cache();
+        let _ = tx.send(crate::explorer::preview_plugins::discover_plugins());
+    });
+    cx.spawn(async move |this, cx| {
+        if let Ok(installed) = rx.recv_async().await {
+            let _ = this.update(cx, |panel, cx| {
+                if panel.preview_plugins != installed {
+                    panel.preview_plugins = installed;
+                    cx.notify();
+                }
+            });
+        }
+    })
+    .detach();
+}
+
+/// Installed out-of-process preview plugins (e.g. Arke Design Preview for PSD/AI/CDR/3D/CAD).
+pub(super) fn preview_plugins(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> AnyElement {
+    let installed = &p.panel.preview_plugins;
+    let controls = div()
+        .flex()
+        .items_center()
+        .gap(theme::s_8())
+        .child(text_button(
+            "preview-plugins-refresh",
+            t!("preview_plugins.refresh"),
+            cx.listener(|_, _: &ClickEvent, _, cx| {
+                probe_preview_plugins(cx);
+            }),
+        ))
+        .child(text_button(
+            "preview-plugins-folder",
+            t!("preview_plugins.open_folder"),
+            cx.listener(|_, _: &ClickEvent, _, cx| {
+                let (tx, rx) = flume::bounded(1);
+                crate::explorer::spawn_thread("preview-plugins-dir", move || {
+                    let _ = tx.send(crate::explorer::preview_plugins::ensure_plugins_dir());
+                });
+                cx.spawn(async move |this, cx| {
+                    if let Ok(Some(dir)) = rx.recv_async().await {
+                        let _ = this.update(cx, |_, cx| {
+                            cx.emit(SettingsEvent::Reveal(dir));
+                        });
+                    }
+                })
+                .detach();
+            }),
+        ))
+        .into_any_element();
+    let header = card(
+        Icon::Preview,
+        t!("preview_plugins.title"),
+        Some(if installed.is_empty() {
+            t!("preview_plugins.empty")
+        } else {
+            t!("preview_plugins.desc")
+        }),
+        controls,
+    );
+    if installed.is_empty() {
+        return header;
+    }
+    let rows = installed.iter().enumerate().map(|(ix, entry)| {
+        let title = if entry.manifest.version.is_empty() {
+            entry.manifest.name.clone()
+        } else {
+            format!("{} {}", entry.manifest.name, entry.manifest.version)
+        };
+        let status = if entry.manifest.enabled {
+            t!(
+                "preview_plugins.formats_count",
+                count = entry.manifest.extensions.len()
+            )
+            .into_owned()
+        } else {
+            t!("preview_plugins.disabled").into_owned()
+        };
+        let entry_for_click = entry.clone();
+        let btn_id = gpui::SharedString::from(format!("preview-plugin-config-{ix}"));
+        sub_row_with(
+            Cow::Owned(title),
+            Some(Cow::Owned(status)),
+            crate::components::Button::new(btn_id, t!("preview_plugins.configure"))
+                .variant(crate::components::ButtonVariant::Subtle)
+                .size(crate::components::ButtonSize::Small)
+                .in_row()
+                .key_stop()
+                .on_click(move |_: &ClickEvent, _, _| {
+                    let entry_bg = entry_for_click.clone();
+                    crate::explorer::spawn_thread("preview-plugin-gui", move || {
+                        if let Err(err) =
+                            crate::explorer::preview_plugins::launch_plugin_gui(&entry_bg)
+                        {
+                            log::warn!("failed to launch preview plugin GUI: {err}");
+                        }
+                    });
+                })
+                .into_any_element(),
+        )
+    });
+    div()
+        .flex()
+        .flex_col()
+        .child(header)
+        .children(rows)
+        .into_any_element()
 }
 
 impl SettingsPanel {

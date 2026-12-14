@@ -24,16 +24,19 @@ pub mod error;
 pub mod fs_meta;
 pub mod hotkey;
 pub mod http;
+pub mod links;
 #[cfg(target_os = "linux")]
 pub mod linux;
 pub mod locale;
 pub mod menu_handler;
 pub mod op_summary;
 pub mod paths;
+pub mod shell_folders;
 pub mod shell_new;
 pub mod takeover;
 pub mod tray;
 pub mod types;
+pub mod vdisk;
 #[cfg(windows)]
 pub mod windows;
 

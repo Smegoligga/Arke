@@ -329,6 +329,7 @@ pub(super) fn load_svg(
         info: None,
         palette: Vec::new(),
         design: None,
+        plugin: None,
     }
 }
 
@@ -336,7 +337,7 @@ pub(super) fn load_svg(
 /// header, the last four bytes and at most `TEXT_HEAD` of content, however large the file is.
 /// Not on a server (opening would fetch the whole file).
 pub(super) fn load_gzip(fs: &dyn Fs, shell: &dyn Shell, path: &Path, entry: &Entry) -> PreviewData {
-    if arke_core::remote::is_remote(path) {
+    if arke_core::remote::is_remote(path) || arke_core::archive_path::is_archive_path(path) {
         return PreviewData::Nothing;
     }
     let Ok(reader) = fs.open(path) else {
@@ -412,7 +413,7 @@ pub(super) fn load_markdown_images(
     dir: &Path,
     sources: &[String],
 ) -> Vec<(String, MdImage)> {
-    if arke_core::remote::is_remote(dir) {
+    if arke_core::remote::is_remote(dir) || arke_core::archive_path::is_archive_path(dir) {
         return Vec::new();
     }
     let inside = std::fs::canonicalize(dir).ok();
@@ -469,6 +470,7 @@ fn photo_data(photo: arke_core::thumbs::Photo) -> PreviewData {
             info: photo.info,
             palette,
             design: None,
+            plugin: None,
         }
     })
 }
@@ -481,6 +483,7 @@ pub(super) fn shows_pixel_size(path: &Path, entry: &Entry) -> bool {
         && entry.extension() != "svg"
         && !arke_core::filetype::is_shell_image_extension(entry.extension())
         && arke_core::filetype::design_file(entry.extension()).is_none()
+        && !arke_core::filetype::can_handler_thumbnail(entry)
 }
 
 /// Media details already read, per file as listed (path, modified, size): moving back to a video
@@ -507,6 +510,7 @@ pub(super) fn media_details_of(
         || entry.is_cloud_placeholder()
         || entry.size == 0
         || arke_core::remote::is_remote(path)
+        || arke_core::archive_path::is_archive_path(path)
     {
         return None;
     }
@@ -535,7 +539,8 @@ fn load_archive(
     archive: arke_core::archive::ArchiveKind,
 ) -> PreviewData {
     let decode = |bytes: &[u8]| shell.decode_ansi(bytes);
-    let remote = arke_core::remote::is_remote(path);
+    let remote =
+        arke_core::remote::is_remote(path) || arke_core::archive_path::is_archive_path(path);
     if archive.needs_path() || entry.name.ends_with(".001") {
         // RAR and compressed tars are read by Windows' libarchive, which opens the file (and any
         // further volumes) itself rather than through `Fs`, and a split set (`x.7z.001`) is
@@ -564,6 +569,10 @@ fn load_archive(
 }
 
 /// Read and decode on a background thread.
+#[expect(
+    clippy::too_many_lines,
+    reason = "dispatches every preview kind in priority order"
+)]
 pub(super) fn load(
     fs: &dyn Fs,
     shell: &dyn Shell,
@@ -590,11 +599,24 @@ pub(super) fn load(
     if entry.extension() == "gz" {
         return load_gzip(fs, shell, path, entry);
     }
+    // Installed preview plugins (e.g. Arke Design Preview for PSD/AI/CDR/3D/CAD): checked for
+    // local, non-placeholder files before built-in low-res design thumbnails; falls through if no
+    // plugin claims the extension or the plugin declines the file.
+    let local_file = size > 0
+        && !entry.is_cloud_placeholder()
+        && !arke_core::remote::is_remote(path)
+        && !arke_core::archive_path::is_archive_path(path)
+        && !arke_core::fs::is_network_path(path);
+    if local_file && let Some(rendered) = super::plugins::render_preview(path, 0, IMAGE_SIDE) {
+        return super::catalog::plugin_data(rendered);
+    }
     // A design file: the thumbnail it carries (#365), as in the icons view. Not on a server,
     // where opening the file could fetch all of it.
     if let Some(design) = arke_core::filetype::design_file(entry.extension())
         .filter(|_| arke_core::filetype::can_design_thumbnail(entry))
-        .filter(|_| !arke_core::remote::is_remote(path))
+        .filter(|_| {
+            !arke_core::remote::is_remote(path) && !arke_core::archive_path::is_archive_path(path)
+        })
     {
         return super::catalog::load_design(fs, path, design);
     }
@@ -670,6 +692,19 @@ pub(super) fn load(
                     lang,
                 }),
             })
+        }
+        // Any other local type with a registered Windows Shell Thumbnail Provider (e.g. CorelDRAW,
+        // CAD, Blender, fonts): render via the isolated thumbnail host even without a plugin.
+        _ if !cfg!(test)
+            && local_file
+            && arke_core::filetype::can_handler_thumbnail(entry)
+            && crate::platform::sys::has_thumbnail_handler(entry.extension()) =>
+        {
+            shell
+                .video_thumbnail(path, IMAGE_SIDE)
+                .ok()
+                .flatten()
+                .map_or(PreviewData::Nothing, picture_data)
         }
         _ => PreviewData::Nothing,
     }
@@ -1003,6 +1038,9 @@ impl PreviewPane {
         if self.handle_pdf_page(&data, cx) {
             return;
         }
+        let Some(data) = self.handle_plugin_page(data, cx) else {
+            return;
+        };
         let Some(data) = self.handle_sheet(data, cx) else {
             return;
         };
@@ -1012,7 +1050,7 @@ impl PreviewPane {
         self.release_leaving(cx);
         let folder = matches!(data, PreviewData::Folder { .. });
         if let Some(preview) = self.preview.as_mut() {
-            preview.body = match data {
+            let next_body = match data {
                 PreviewData::Image {
                     image,
                     width,
@@ -1020,6 +1058,7 @@ impl PreviewPane {
                     info,
                     palette,
                     design,
+                    plugin,
                 } => PreviewBody::Image {
                     image,
                     width,
@@ -1027,6 +1066,7 @@ impl PreviewPane {
                     info,
                     palette,
                     design,
+                    plugin,
                 },
                 PreviewData::Text(head) => PreviewBody::Text {
                     encoding: head.encoding,
@@ -1090,6 +1130,21 @@ impl PreviewPane {
                 PreviewData::Unreadable(reason) => PreviewBody::Unreadable(reason.into()),
                 PreviewData::Nothing => PreviewBody::Nothing,
             };
+            let old_body = std::mem::replace(&mut preview.body, next_body);
+            match old_body {
+                PreviewBody::Image { image, .. } => crate::media::drop_image_later(image, cx),
+                PreviewBody::Pdf(view) => {
+                    view.pane.release(cx);
+                    crate::media::drop_image_later(view.render.image, cx);
+                }
+                PreviewBody::Slides(view) => view.drop_thumb(cx),
+                PreviewBody::Markdown(_, images) => {
+                    for picture in images.values() {
+                        crate::media::drop_image_later(Arc::clone(&picture.image), cx);
+                    }
+                }
+                _ => {}
+            }
             cx.notify();
         }
         // The folder's contents are in: its total size, which takes longer, is worked out now.
@@ -1279,6 +1334,116 @@ impl PreviewPane {
         true
     }
 
+    /// Turns pages on a multi-page plugin preview (available in both the side pane and Quick Look).
+    pub(super) fn turn_plugin_page(&mut self, turn: PageTurn, cx: &mut Context<Self>) -> bool {
+        let Some(PreviewBody::Image {
+            plugin: Some(view), ..
+        }) = self.preview.as_ref().map(|p| &p.body)
+        else {
+            return false;
+        };
+        if view.pages < 2 {
+            return false;
+        }
+        let from = view.pending_page.unwrap_or(view.page);
+        if let Some(page) = turned(from, view.pages, turn) {
+            self.request_plugin_page(page, cx);
+        }
+        true
+    }
+
+    /// Requests page `page` of the active plugin preview in the background while keeping the
+    /// current page on screen.
+    pub(super) fn request_plugin_page(&mut self, page: u32, cx: &mut Context<Self>) {
+        self.reset_zoom(cx);
+        let generation = self.previewer.generation;
+        let Some(preview) = self.preview.as_mut() else {
+            return;
+        };
+        let PreviewBody::Image {
+            plugin: Some(view), ..
+        } = &mut preview.body
+        else {
+            return;
+        };
+        view.page_serial = view.page_serial.wrapping_add(1).max(1);
+        let page_serial = view.page_serial;
+        view.pending_page = Some(page);
+        let plugin_id = view.plugin_id.clone();
+        let path = preview.path.clone();
+        let tx = self.events_tx.clone();
+        spawn_thread("plugin-page", move || {
+            let mut data =
+                super::plugins::render_preview_by_id(&plugin_id, &path, page, IMAGE_SIDE)
+                    .map_or(PreviewData::Nothing, super::catalog::plugin_data);
+            if let PreviewData::Image {
+                plugin: Some(ref mut p),
+                ..
+            } = data
+            {
+                p.page_serial = page_serial;
+            }
+            let _ = tx.send(AppEvent::Preview { generation, data });
+        });
+        cx.notify();
+    }
+
+    /// Applies an incoming page render for an active multi-page plugin preview. Returns `None`
+    /// when `data` was consumed as a page update (including stale out-of-order replies whose
+    /// textures are explicitly dropped).
+    fn handle_plugin_page(
+        &mut self,
+        data: PreviewData,
+        cx: &mut Context<Self>,
+    ) -> Option<PreviewData> {
+        let Some(preview) = self.preview.as_mut() else {
+            return Some(data);
+        };
+        let PreviewBody::Image {
+            image,
+            width,
+            height,
+            palette,
+            plugin: Some(view),
+            ..
+        } = &mut preview.body
+        else {
+            return Some(data);
+        };
+        match data {
+            PreviewData::Image {
+                image: new_image,
+                width: new_w,
+                height: new_h,
+                palette: new_palette,
+                plugin: Some(mut new_plugin),
+                ..
+            } if new_plugin.page_serial > 0 => {
+                if new_plugin.plugin_id == view.plugin_id
+                    && new_plugin.page_serial == view.page_serial
+                {
+                    new_plugin.pending_page = None;
+                    let old = std::mem::replace(image, new_image);
+                    *width = new_w;
+                    *height = new_h;
+                    *palette = new_palette;
+                    *view = new_plugin;
+                    crate::media::drop_image_later(old, cx);
+                    cx.notify();
+                } else {
+                    crate::media::drop_image_later(new_image, cx);
+                }
+                None
+            }
+            PreviewData::Nothing if view.pending_page.is_some() => {
+                view.pending_page = None;
+                cx.notify();
+                None
+            }
+            other => Some(other),
+        }
+    }
+
     /// Quick Look on a PDF with several pages (or a presentation with several slides): turn
     /// pages. Returns whether the key was used (otherwise it moves through the list as usual).
     pub(in crate::explorer) fn turn_pdf_page(
@@ -1291,6 +1456,9 @@ impl PreviewPane {
         }
         if let Some(used) = self.turn_slide(turn, cx) {
             return used;
+        }
+        if self.turn_plugin_page(turn, cx) {
+            return true;
         }
         let Some(PreviewBody::Pdf(view)) = self.preview.as_ref().map(|p| &p.body) else {
             return false;

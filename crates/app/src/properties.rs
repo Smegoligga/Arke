@@ -127,6 +127,8 @@ struct Loaded {
     photo: Option<PhotoMeta>,
     /// The file came from the internet (`Zone.Identifier`).
     blocked: bool,
+    /// Custom folder icon configured in `desktop.ini` (loaded off UI thread).
+    folder_icon: Option<String>,
     places: Vec<Place>,
 }
 
@@ -172,7 +174,9 @@ enum Msg {
     },
     App(Result<Option<String>, String>),
     Native(Result<(), String>),
-    Hash(HashState),
+    Hash(u64, HashState),
+    HashAll(u64, hash::FileHashes),
+    FolderIcon(Result<Option<String>, String>),
     Unblocked(Result<(), String>),
     /// Reading this drive's file table took this long (ms): remembered for the next count.
     TableTime(String, crate::settings::TableTime),
@@ -198,10 +202,17 @@ pub(crate) struct Properties {
     counting: Counting,
     cancel: Arc<AtomicBool>,
     hash: HashState,
+    hash_generation: u64,
+    extra_hashes: Option<hash::FileHashes>,
+    hash_algo: hash::HashAlgo,
+    hash_verify_input: Entity<TextInput>,
     hash_cancel: Arc<AtomicBool>,
     /// The checksum row's control (Calculate, Cancel, Copy): one handle, so the keyboard stays
     /// on the row as they replace each other (#795).
     hash_focus: FocusHandle,
+    /// Custom folder icon configured in `desktop.ini` (for single local folders).
+    folder_icon: Option<String>,
+    folder_icon_error: Option<String>,
     /// Attribute changes on a folder reach what is inside too.
     recursive: bool,
     tx: flume::Sender<Msg>,
@@ -280,6 +291,7 @@ impl Properties {
             input.set_text(name.clone(), cx);
             input
         });
+        let (hash_verify_input, verify_sub) = Self::make_verify_input(window, cx);
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         let input_focus = name_input.read(cx).focus_handle(cx);
@@ -303,6 +315,7 @@ impl Properties {
                     }
                 },
             ),
+            verify_sub,
             // Clicking elsewhere applies the name, like pressing Enter.
             cx.on_blur(&input_focus, window, |this, _, cx| this.commit_name(cx)),
             cx.observe_window_appearance(window, |_, window, cx| {
@@ -337,8 +350,14 @@ impl Properties {
             counting: Counting::Running,
             cancel: Arc::new(AtomicBool::new(false)),
             hash: HashState::Idle,
+            hash_generation: 0,
+            extra_hashes: None,
+            hash_algo: hash::HashAlgo::Sha256,
+            hash_verify_input,
             hash_cancel: Arc::new(AtomicBool::new(false)),
             hash_focus: cx.focus_handle(),
+            folder_icon: None,
+            folder_icon_error: None,
             recursive: false,
             tx,
             name_error: None,
@@ -355,10 +374,14 @@ impl Properties {
             shown_title: String::new(),
             _subscriptions: subscriptions,
         };
+        Self::spawn_message_loop(rx, cx);
+        this.start_loading();
+        this
+    }
+
+    fn spawn_message_loop(rx: flume::Receiver<Msg>, cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
             while let Ok(first) = rx.recv_async().await {
-                // Whatever piled up while the window was busy (or the machine was) is handled
-                // as one: a count's snapshot makes the ones before it worthless.
                 let mut batch = vec![first];
                 batch.extend(rx.try_iter());
                 for msg in coalesce(batch) {
@@ -369,8 +392,21 @@ impl Properties {
             }
         })
         .detach();
-        this.start_loading();
-        this
+    }
+
+    fn make_verify_input(
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> (Entity<TextInput>, Subscription) {
+        let input = cx.new(|cx| {
+            TextInput::new(t!("props_ext.verify_placeholder").into_owned(), cx).key_stop()
+        });
+        let sub = cx.subscribe_in(&input, window, |_, _, event: &InputEvent, _, cx| {
+            if matches!(event, InputEvent::Changed) {
+                cx.notify();
+            }
+        });
+        (input, sub)
     }
 
     // ───────────────────────────── Reading ─────────────────────────────
@@ -423,6 +459,9 @@ impl Properties {
     fn handle(&mut self, msg: Msg, cx: &mut Context<Self>) {
         match msg {
             Msg::Loaded(loaded) => {
+                if self.folder_icon.is_none() {
+                    self.folder_icon.clone_from(&loaded.folder_icon);
+                }
                 self.loaded = Some(*loaded);
             }
             Msg::TableTime(volume, time) => {
@@ -479,12 +518,27 @@ impl Properties {
                 Err(error) => self.app_error = Some(error),
             },
             Msg::Native(result) => self.native_error = result.err(),
-            Msg::Hash(state) => {
-                // Cancelled meanwhile: what arrives late is dropped.
-                if matches!(self.hash, HashState::Running(_)) {
+            Msg::Hash(generation, state) => {
+                // Cancelled or superseded by a newer run: stale replies are dropped.
+                if generation == self.hash_generation && matches!(self.hash, HashState::Running(_))
+                {
                     self.hash = state;
                 }
             }
+            Msg::HashAll(generation, hashes) => {
+                if generation == self.hash_generation
+                    && matches!(self.hash, HashState::Running(_) | HashState::Done(_))
+                {
+                    self.extra_hashes = Some(hashes);
+                }
+            }
+            Msg::FolderIcon(result) => match result {
+                Ok(icon) => {
+                    self.folder_icon_error = None;
+                    self.folder_icon = icon;
+                }
+                Err(err) => self.folder_icon_error = Some(err),
+            },
             Msg::Unblocked(result) => match result {
                 Ok(()) => {
                     self.unblock_error = None;

@@ -236,7 +236,7 @@ impl TotalWalk {
         let walk = Self {
             cancel: Arc::clone(&cancel),
         };
-        if arke_core::remote::is_remote(&path) {
+        if arke_core::remote::is_remote(&path) || arke_core::archive_path::is_archive_path(&path) {
             done(None);
             return walk;
         }
@@ -263,7 +263,7 @@ impl TotalWalk {
         let walk = Self {
             cancel: Arc::new(AtomicBool::new(false)),
         };
-        if arke_core::remote::is_remote(&path) {
+        if arke_core::remote::is_remote(&path) || arke_core::archive_path::is_archive_path(&path) {
             done(Total::Unknown);
             return walk;
         }
@@ -299,7 +299,9 @@ impl TotalWalk {
                 if cancel.load(Ordering::Relaxed) {
                     return;
                 }
-                let bytes = if arke_core::remote::is_remote(&path) {
+                let bytes = if arke_core::remote::is_remote(&path)
+                    || arke_core::archive_path::is_archive_path(&path)
+                {
                     None
                 } else {
                     shared.total_of(&*fs, &path, &cancel)

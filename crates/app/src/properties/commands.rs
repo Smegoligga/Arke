@@ -8,8 +8,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use arke_core::EntryKind;
 use arke_core::takeover::Target;
 use gpui::{App, Context, Window};
+use rust_i18n::t;
 
-use super::hash::hash_file;
+use super::hash::hash_file_all;
 use super::{CloseProperties, Counting, HashState, Msg, Properties, Tri, is_drive_root};
 use crate::explorer::{Explorer, spawn_thread};
 use crate::settings::SettingsStore;
@@ -299,23 +300,78 @@ impl Properties {
         self.hash_cancel.store(true, Ordering::Relaxed);
         let cancel = Arc::new(AtomicBool::new(false));
         self.hash_cancel = Arc::clone(&cancel);
+        self.hash_generation = self.hash_generation.wrapping_add(1);
+        let generation = self.hash_generation;
         self.hash = HashState::Running(0);
+        self.extra_hashes = None;
         spawn_thread("properties-hash", move || {
-            let state = match hash_file(&*fs, &path, total, &cancel, &mut |percent| {
-                let _ = tx.send(Msg::Hash(HashState::Running(percent)));
+            match hash_file_all(&*fs, &path, total, &cancel, &mut |percent| {
+                let _ = tx.send(Msg::Hash(generation, HashState::Running(percent)));
             }) {
-                Ok(Some(hex)) => HashState::Done(hex),
+                Ok(Some(hashes)) => {
+                    let sha256 = hashes.sha256.clone();
+                    let _ = tx.send(Msg::HashAll(generation, hashes));
+                    let _ = tx.send(Msg::Hash(generation, HashState::Done(sha256)));
+                }
                 // Cancelled: the window already knows.
-                Ok(None) => return,
-                Err(err) => HashState::Failed(err.to_string()),
-            };
-            let _ = tx.send(Msg::Hash(state));
+                Ok(None) => {}
+                Err(err) => {
+                    let _ = tx.send(Msg::Hash(generation, HashState::Failed(err.to_string())));
+                }
+            }
         });
         cx.notify();
     }
 
+    /// Opens a file picker to assign a custom icon (`.ico`/`.exe`/`.dll`) to this folder.
+    pub(super) fn choose_folder_icon(&mut self, window: &Window) {
+        let Some(row) = self.single().filter(|r| r.entry.is_dir_like()) else {
+            return;
+        };
+        let dir = row.path.clone();
+        let shell = Arc::clone(&self.services.shell);
+        let tx = self.tx.clone();
+        let owner = Explorer::owner_from(window);
+        let req = crate::shell::PickRequest {
+            title: t!("props_ext.pick_icon_title").into_owned(),
+            filter_name: t!("props_ext.pick_icon_filter").into_owned(),
+            patterns: "*.ico;*.exe;*.dll".to_owned(),
+            folder: None,
+        };
+        spawn_thread("properties-folder-icon", move || {
+            let picked = match shell.pick_file(&req, owner) {
+                Ok(Some(p)) => p,
+                Ok(None) => return,
+                Err(e) => {
+                    let _ = tx.send(Msg::FolderIcon(Err(e.to_string())));
+                    return;
+                }
+            };
+            let result = crate::platform::sys::set_folder_icon(&dir, &picked, 0)
+                .map(|()| crate::platform::sys::read_folder_icon(&dir))
+                .map_err(|e| e.to_string());
+            let _ = tx.send(Msg::FolderIcon(result));
+        });
+    }
+
+    /// Removes the custom folder icon from `desktop.ini`.
+    pub(super) fn reset_folder_icon(&mut self) {
+        let Some(row) = self.single().filter(|r| r.entry.is_dir_like()) else {
+            return;
+        };
+        let dir = row.path.clone();
+        let tx = self.tx.clone();
+        spawn_thread("properties-folder-icon-reset", move || {
+            let result = crate::platform::sys::clear_folder_icon(&dir)
+                .map(|()| None)
+                .map_err(|e| e.to_string());
+            let _ = tx.send(Msg::FolderIcon(result));
+        });
+    }
+
     pub(crate) fn cancel_hash(&mut self, cx: &mut Context<Self>) {
         self.hash_cancel.store(true, Ordering::Relaxed);
+        self.hash_generation = self.hash_generation.wrapping_add(1);
         if matches!(self.hash, HashState::Running(_)) {
             self.hash = HashState::Idle;
         }

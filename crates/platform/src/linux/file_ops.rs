@@ -167,6 +167,8 @@ pub fn run_with(
             for (path, new_name) in items {
                 back.extend(run.rename(path, new_name));
             }
+            // Chains and swap-cycle temp hops must undo in reverse execution order.
+            back.reverse();
         }
         FileOp::NewFolder { parent, name } => made.extend(run.make(parent, name, true)),
         FileOp::NewFile { parent, name } => made.extend(run.make(parent, name, false)),
@@ -250,13 +252,15 @@ pub fn undo(
         .store(undo.len() as u64, Ordering::Relaxed);
     match undo {
         Undo::PutBack(items) => {
-            if let Some(gone) = items
-                .iter()
-                .find(|item| fs::symlink_metadata(&item.now).is_err())
-            {
-                return Err(PlatformError::Missing {
-                    name: gone.name.clone(),
-                });
+            let mut produced: HashSet<PathBuf> = HashSet::new();
+            for item in items {
+                let now = PathBuf::from(&item.now);
+                if !produced.contains(&now) && fs::symlink_metadata(&now).is_err() {
+                    return Err(PlatformError::Missing {
+                        name: item.name.clone(),
+                    });
+                }
+                produced.insert(item.parent.join(&item.name));
             }
             for item in items {
                 if run.cancelled() || run.put_back(item, bin).is_err() {

@@ -36,6 +36,10 @@ pub(crate) struct Args {
     pub(crate) restore_explorer: bool,
     /// Undo the Open/Save dialog COM proxy registration, then exit (`--restore-dialogs`)
     pub(crate) restore_dialogs: bool,
+    /// Register machine-wide (`HKLM`) Open/Save dialog proxy for Administrator apps, then exit
+    pub(crate) register_dialogs_machine: bool,
+    /// Unregister machine-wide (`HKLM`) Open/Save dialog proxy, then exit
+    pub(crate) unregister_dialogs_machine: bool,
     /// Open a modal Open/Save file picker window answering on this named pipe (`--pick <pipe>`)
     pub(crate) pick: Option<String>,
     /// A window of its own, not a tab in the window used last (`--new-window`)
@@ -100,6 +104,8 @@ fn parse_args_from(mut it: impl Iterator<Item = std::ffi::OsString>) -> Args {
         page: None,
         restore_explorer: false,
         restore_dialogs: false,
+        register_dialogs_machine: false,
+        unregister_dialogs_machine: false,
         pick: None,
         new_window: false,
         search: None,
@@ -127,6 +133,8 @@ fn parse_args_from(mut it: impl Iterator<Item = std::ffi::OsString>) -> Args {
             Some("--home") => {}
             Some("--restore-explorer") => args.restore_explorer = true,
             Some("--restore-dialogs") => args.restore_dialogs = true,
+            Some("--register-dialogs-machine") => args.register_dialogs_machine = true,
+            Some("--unregister-dialogs-machine") => args.unregister_dialogs_machine = true,
             Some("--pick") => {
                 args.pick = it
                     .next()

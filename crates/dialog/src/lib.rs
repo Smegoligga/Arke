@@ -103,7 +103,9 @@ mod com {
         BIND_OPTS, CoTaskMemAlloc, CoTaskMemFree, CreateBindCtx, IClassFactory, IClassFactory_Impl,
         STGM_CREATE,
     };
-    use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress, LoadLibraryW};
+    use windows::Win32::System::LibraryLoader::{
+        GetModuleHandleW, GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW,
+    };
     use windows::Win32::System::Ole::{
         IObjectWithSite, IObjectWithSite_Impl, IObjectWithSite_Vtbl, IOleWindow, IOleWindow_Impl,
         IOleWindow_Vtbl,
@@ -152,8 +154,9 @@ mod com {
     /// Loads Windows' own `comdlg32.dll!DllGetClassObject` directly so we never recurse into our
     /// own `HKCU` registration.
     fn comdlg32_class_object() -> Result<DllGetClassObjectFn> {
-        // SAFETY: `comdlg32.dll` is a standard Windows system DLL; handle lives for the process.
-        let lib = unsafe { LoadLibraryW(w!("comdlg32.dll")) }?;
+        // SAFETY: loads `comdlg32.dll` exclusively from System32; handle lives for the process.
+        let lib =
+            unsafe { LoadLibraryExW(w!("comdlg32.dll"), None, LOAD_LIBRARY_SEARCH_SYSTEM32) }?;
         // SAFETY: `lib` is a valid loaded module handle and `"DllGetClassObject"` is NUL-terminated.
         let proc = unsafe { GetProcAddress(lib, s!("DllGetClassObject")) }
             .ok_or_else(|| windows::core::Error::from(E_FAIL))?;

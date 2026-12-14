@@ -139,20 +139,17 @@ fn pack_interface_texts(manifest: &Path) {
 /// `ARKE_EMBED_DIALOG_DLL_<ARCH>` or `ARKE_EMBED_DIALOG_DLL` is set (Windows release/embedded
 /// builds). Writes an empty file otherwise so dev builds stay fast and fall back to the sibling
 /// DLL next to `arke.exe`, and non-Windows builds keep compiling cleanly.
-fn pack_dialog_dll() {
+fn pack_one_dialog_dll(out_name: &str, env_vars: &[&str]) {
     use std::io::Write as _;
-    let out = PathBuf::from(std::env::var("OUT_DIR").unwrap_or_default()).join("arke_dialog.dll.z");
+    let out = PathBuf::from(std::env::var("OUT_DIR").unwrap_or_default()).join(out_name);
     let is_windows = std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows");
-    let arch = std::env::var("CARGO_CFG_TARGET_ARCH")
-        .unwrap_or_default()
-        .to_ascii_uppercase();
-    let arch_var = format!("ARKE_EMBED_DIALOG_DLL_{arch}");
-    println!("cargo:rerun-if-env-changed={arch_var}");
-    println!("cargo:rerun-if-env-changed=ARKE_EMBED_DIALOG_DLL");
+    for var in env_vars {
+        println!("cargo:rerun-if-env-changed={var}");
+    }
     let dll_path = if is_windows {
-        std::env::var_os(&arch_var)
-            .filter(|v| !v.is_empty())
-            .or_else(|| std::env::var_os("ARKE_EMBED_DIALOG_DLL").filter(|v| !v.is_empty()))
+        env_vars
+            .iter()
+            .find_map(|v| std::env::var_os(v).filter(|val| !val.is_empty()))
             .map(PathBuf::from)
     } else {
         None
@@ -178,6 +175,27 @@ fn pack_dialog_dll() {
     if let Err(e) = packed {
         panic!("writing {}: {e}", out.display());
     }
+}
+
+/// Packs `arke_dialog.dll` (native arch) and optional `arke_dialog_x86.dll` (32-bit WOW64) into
+/// `OUT_DIR` as zlib streams when the matching `ARKE_EMBED_DIALOG_DLL*` env vars are set.
+fn pack_dialog_dll() {
+    let arch = std::env::var("CARGO_CFG_TARGET_ARCH")
+        .unwrap_or_default()
+        .to_ascii_uppercase();
+    let arch_var = format!("ARKE_EMBED_DIALOG_DLL_{arch}");
+    pack_one_dialog_dll(
+        "arke_dialog.dll.z",
+        &[arch_var.as_str(), "ARKE_EMBED_DIALOG_DLL"],
+    );
+    // Only x86_64 builds ship the 32-bit WOW64 companion DLL; ARM64 builds write an empty blob so
+    // a multi-arch `cargo xtask build` never leaks an x86 DLL into the ARM64 executable.
+    let x86_vars: &[&str] = if arch == "X86_64" {
+        &["ARKE_EMBED_DIALOG_DLL_X86"]
+    } else {
+        &[]
+    };
+    pack_one_dialog_dll("arke_dialog_x86.dll.z", x86_vars);
 }
 
 /// The highlights' pictures for What's new, built into the exe: the last released version with

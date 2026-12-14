@@ -320,6 +320,7 @@ impl Explorer {
             &targets,
             self.current_path(),
             self.picker_mode.is_active(),
+            self.search.mode,
             cx,
         );
         // The order dragged to in Settings › Context menu (#263); the built-in one as built.
@@ -333,12 +334,25 @@ impl Explorer {
             .filter(|key| !extended || key.as_str() != "more_options")
             .collect();
         let entries = hide_entries(entries, &hidden);
-        let on_server = targets.first().map_or_else(
-            || self.on_remote(),
-            |(p, _)| arke_core::remote::is_remote(p),
-        );
+        let active_archive = targets
+            .first()
+            .and_then(|(p, _)| arke_core::archive_path::ArchivePath::from_path(p))
+            .or_else(|| {
+                self.display_path()
+                    .and_then(arke_core::archive_path::ArchivePath::from_path)
+            });
+        let on_server = active_archive.is_some()
+            || targets.first().map_or_else(
+                || self.on_remote(),
+                |(p, _)| arke_core::remote::is_remote(p),
+            );
         let mut entries = if on_server {
-            remote_menu(entries)
+            let entries = remote_menu(entries);
+            if active_archive.as_ref().is_some_and(|a| !a.is_writable()) {
+                read_only_archive_menu(entries)
+            } else {
+                entries
+            }
         } else {
             self.without_empty_more_options(entries, &targets)
         };
@@ -712,6 +726,9 @@ impl Explorer {
                 // Windows background menu: New (file types), Open in Terminal, third-party items.
                 more_options(),
             ]);
+            if self.can_paste_links_here(None) {
+                entries.insert(2, Self::paste_special_submenu());
+            }
             // Redo, right under Undo, only when there is something to redo.
             if let Some(label) = redo {
                 let at = entries
@@ -778,6 +795,18 @@ impl Explorer {
         let name = path
             .file_name()
             .map_or_default(|n| n.to_string_lossy().into_owned());
+        if single
+            && !*is_dir
+            && crate::platform::sys::is_mountable_image(path)
+            && !arke_core::remote::is_remote(path)
+            && !arke_core::archive_path::is_archive_path(path)
+        {
+            entries.push(item(
+                lab("mount_image", t!("vdisk.mount")),
+                None,
+                C::MountImage,
+            ));
+        }
         if single && !*is_dir && archive_kind(&name).is_some() {
             entries.push(MenuEntry::Separator);
             let folder = menu_name(&folder_name_for(&name));
@@ -868,6 +897,9 @@ impl Explorer {
         // has no key of its own on the right: Ctrl+V pastes into the folder shown (#1087).
         if new_in && self.can_paste_here() {
             entries.push(item(t!("menu.paste"), None, C::Paste));
+            if self.can_paste_links_here(Some(path)) {
+                entries.push(Self::paste_special_submenu());
+            }
         }
         // Apps the user added, single selection only: a folder's as rows of their own, a file's
         // in its "Open with" submenu (#821).
@@ -978,6 +1010,46 @@ impl Explorer {
             ),
         ]);
         entries
+    }
+
+    fn can_paste_links_here(&self, explicit: Option<&std::path::Path>) -> bool {
+        if self.search.mode || self.picker_mode.is_active() || !self.can_paste_here() {
+            return false;
+        }
+        let Some(dest) = explicit.or_else(|| self.current_path()) else {
+            return false;
+        };
+        !arke_core::remote::is_remote(dest)
+            && !arke_core::archive_path::is_archive_path(dest)
+            && arke_core::net::bare_server(dest).is_none()
+    }
+
+    fn paste_special_submenu() -> MenuEntry {
+        use MenuCommand as C;
+        let mut children = vec![
+            item(t!("paste_special.hardlink"), None, C::PasteHardLink),
+            item(t!("paste_special.symlink"), None, C::PasteSymlink),
+        ];
+        if cfg!(windows) {
+            children.insert(
+                1,
+                item(t!("paste_special.junction"), None, C::PasteJunction),
+            );
+        }
+        let ps_label = t!("paste_special.menu");
+        let ps_access = own_access("paste_special", &ps_label, None);
+        MenuEntry::Submenu {
+            label: ps_label.into_owned().into(),
+            access: ps_access,
+            enabled: true,
+            icon: None,
+            glyph: Some(Icon::Paste),
+            children,
+            shell: false,
+            lazy: None,
+            key: None,
+            pin: None,
+        }
     }
 
     /// Right-click on the path bar: copy address, copy as path, edit address, clear history (like
@@ -1334,6 +1406,54 @@ pub(crate) fn remote_menu(entries: Vec<MenuEntry>) -> Vec<MenuEntry> {
                     *children = remote_menu(std::mem::take(children));
                 }
                 MenuEntry::Item(_) | MenuEntry::Actions(_) | MenuEntry::Separator => {}
+            }
+            Some(entry)
+        })
+        .collect();
+    hide_entries(kept, &[])
+}
+
+/// Filters write-only commands out of the menu when browsing a read-only archive (`.7z`, `.rar`,
+/// `.tar.*`, split `.zip`).
+fn read_only_archive_menu(entries: Vec<MenuEntry>) -> Vec<MenuEntry> {
+    use MenuCommand as C;
+    let is_write = |cmd: &MenuCommand| {
+        matches!(
+            cmd,
+            C::Cut
+                | C::Paste
+                | C::PasteHardLink
+                | C::PasteJunction
+                | C::PasteSymlink
+                | C::Rename
+                | C::BatchRename
+                | C::Delete
+                | C::DeleteForever
+                | C::NewFolder
+                | C::NewTextFile
+                | C::NewFolderIn
+                | C::NewFileIn
+                | C::MoveToNewFolder
+        )
+    };
+    let kept = entries
+        .into_iter()
+        .filter_map(|mut entry| {
+            match &mut entry {
+                MenuEntry::Item(item) if is_write(&item.command) => return None,
+                MenuEntry::Actions(actions) => {
+                    actions.retain(|a| !is_write(&a.command));
+                    if actions.is_empty() {
+                        return None;
+                    }
+                }
+                MenuEntry::Submenu { children, .. } => {
+                    *children = read_only_archive_menu(std::mem::take(children));
+                    if children.is_empty() {
+                        return None;
+                    }
+                }
+                MenuEntry::Item(_) | MenuEntry::Separator => {}
             }
             Some(entry)
         })

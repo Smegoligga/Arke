@@ -105,7 +105,7 @@ settings! {
         layout_tip_seen font background_image background_opacity ui_scale sidebar_width
         sidebar_split show_hidden show_extensions show_thumbnails network_thumbnails
         sort_descending default_icon_size remember_folder_views keep_running open_folders_in_arke
-        win_e_opens_arke replace_file_dialogs dialog_windows_apps dialog_folders
+        win_e_opens_arke browse_archives replace_file_dialogs dialog_windows_apps dialog_folders
         dialog_last_folders picker_size dialog_show_sidebar dialog_show_tabs dialog_full_toolbar
         dialog_preview_pane single_window swipe_nav fast_recycle fast_copy confirm_recycle
         warn_extension_change queue_same_drive verify_copies external_copy double_click_up
@@ -114,6 +114,7 @@ settings! {
         preview_width preview_split preview_info_hidden look_width look_height video_volume
         video_muted column_view_widths
         show_type show_size show_extension show_attributes show_link_target show_dimensions
+        show_date_taken show_duration show_bitrate show_cloud_status
         column_order decimal_sizes kb_sizes tray_icon menu_hidden menu_order menu_pinned menu_pin_owners
         menu_pin_types menu_pin_seen pin_hint_seen expand_more_options more_options_rows mft_list
         shortcuts recent_commands update_auto update_checked update_dismissed update_route

@@ -117,6 +117,9 @@ impl Explorer {
                 cx.notify();
             }
             AppEvent::OpenFolder(path) => self.navigate(path, NavKind::New, cx),
+            AppEvent::OpenLibrary { name, folders } => {
+                cx.emit(ExplorerEvent::OpenLibrary { name, folders });
+            }
             AppEvent::PickFiles(paths) => cx.emit(ExplorerEvent::PickFiles(paths)),
             AppEvent::ShortcutTarget { target, token } => {
                 // Not when another folder was opened while a slow server answered.
@@ -236,6 +239,7 @@ impl Explorer {
             AppEvent::Tree { node, rel, event } => self.handle_tree_io(node, &rel, event, cx),
             AppEvent::PhotoHeaders { job, batch } => self.photo_headers_arrived(job, batch, cx),
             AppEvent::Dimensions { token, found } => self.dimensions_arrived(token, found, cx),
+            AppEvent::MetaColumns { token, found } => self.meta_columns_arrived(token, found, cx),
         }
     }
 
