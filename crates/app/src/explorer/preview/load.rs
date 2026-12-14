@@ -599,17 +599,18 @@ pub(super) fn load(
     if entry.extension() == "gz" {
         return load_gzip(fs, shell, path, entry);
     }
-    // Installed preview plugins (e.g. Arke Design Preview for PSD/AI/CDR/3D/CAD): checked for
-    // local, non-placeholder files before built-in low-res design thumbnails; falls through if no
-    // plugin claims the extension or the plugin declines the file.
-    let local_file = size > 0
+    // Installed preview plugins (e.g. Arke Design Preview for PSD/AI/CDR/TIFF/Affinity/3D/CAD):
+    // checked for readable filesystem files (including mapped LAN shares like Z:\, excluding
+    // SFTP/archives/cloud placeholders) before built-in low-res design thumbnails; falls through
+    // if no plugin claims the extension or the plugin declines the file.
+    let plugin_file = size > 0
         && !entry.is_cloud_placeholder()
         && !arke_core::remote::is_remote(path)
-        && !arke_core::archive_path::is_archive_path(path)
-        && !arke_core::fs::is_network_path(path);
-    if local_file && let Some(rendered) = super::plugins::render_preview(path, 0, IMAGE_SIDE) {
+        && !arke_core::archive_path::is_archive_path(path);
+    if plugin_file && let Some(rendered) = super::plugins::render_preview(path, 0, IMAGE_SIDE) {
         return super::catalog::plugin_data(rendered);
     }
+    let local_file = plugin_file && !arke_core::fs::is_network_path(path);
     // A design file: the thumbnail it carries (#365), as in the icons view. Not on a server,
     // where opening the file could fetch all of it.
     if let Some(design) = arke_core::filetype::design_file(entry.extension())

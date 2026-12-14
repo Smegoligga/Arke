@@ -23,8 +23,10 @@ const MAX_COMPOSITE_DIM: u32 = 30_000;
 const MAX_PSD_CHANNELS: u16 = 64;
 /// Maximum total RLE scanline count (`height * channels`) allocated upfront.
 const MAX_RLE_LINES: usize = 1_000_000;
-/// Maximum raw uncompressed bytes we read across all channels for one composite decode (192 MiB).
-const MAX_COMPOSITE_BYTES: u64 = 192 * 1024 * 1024;
+/// Maximum raw uncompressed bytes we stream across all channels for one composite decode (2 GiB).
+/// Safe because decoding streams a single scanline buffer (`<= 60 KiB`) directly into downsampled
+/// output planes (`<= 12 MiB`) and skips unsampled scanlines via `Seek`.
+const MAX_COMPOSITE_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 /// Resource ID for resolution info (DPI).
 const RES_RESOLUTION_INFO: u16 = 1005;
 
@@ -272,7 +274,7 @@ fn read_layer_count(r: &mut impl Read, is_psb: bool, section_len: u64) -> Option
     reason = "decodes planar raw/RLE channels directly into downsampled output image"
 )]
 fn decode_composite(
-    r: &mut impl Read,
+    r: &mut (impl Read + Seek),
     header: &PsdHeader,
     palette: Option<&[u8]>,
     max_side: u32,
@@ -348,18 +350,29 @@ fn decode_composite(
     for ch in 0..needed_channels {
         let mut next_oy = 0usize;
         for sy in 0..h {
+            let need_row = next_oy < y_map.len() && y_map[next_oy] as usize == sy;
             if compression == 0 {
-                r.read_exact(&mut row_buf)
-                    .map_err(|e| format!("PSD raw scanline truncated: {e}"))?;
+                if need_row {
+                    r.read_exact(&mut row_buf)
+                        .map_err(|e| format!("PSD raw scanline truncated: {e}"))?;
+                } else {
+                    skip_bytes(r, row_bytes as u64)?;
+                    continue;
+                }
             } else {
                 let packed_len = rle_counts[ch * h + sy];
                 if packed_len > row_bytes * 2 + 128 {
                     return Err("corrupt PSD RLE scanline length".to_owned());
                 }
-                rle_buf.resize(packed_len, 0);
-                r.read_exact(&mut rle_buf)
-                    .map_err(|e| format!("PSD RLE scanline truncated: {e}"))?;
-                decode_packbits(&rle_buf, &mut row_buf)?;
+                if need_row {
+                    rle_buf.resize(packed_len, 0);
+                    r.read_exact(&mut rle_buf)
+                        .map_err(|e| format!("PSD RLE scanline truncated: {e}"))?;
+                    decode_packbits(&rle_buf, &mut row_buf)?;
+                } else {
+                    skip_bytes(r, packed_len as u64)?;
+                    continue;
+                }
             }
             while next_oy < y_map.len() && y_map[next_oy] as usize == sy {
                 let dst_row =
@@ -379,11 +392,15 @@ fn decode_composite(
         }
     }
 
+    // If an alpha channel is completely zeroed out (e.g. a print spot channel stored as channel 4),
+    // treat the canvas as opaque rather than blanking the entire preview.
+    let alpha_plane_opaque = |plane: &[u8]| plane.iter().all(|&a| a == 0);
+
     let mut rgba = vec![255u8; out_pixels * 4];
     match header.color_mode {
         1 => {
             // Grayscale (+ optional alpha)
-            let has_a = planes.len() >= 2;
+            let has_a = planes.len() >= 2 && !alpha_plane_opaque(&planes[1]);
             for i in 0..out_pixels {
                 let g = planes[0][i];
                 let a = if has_a { planes[1][i] } else { 255 };
@@ -411,7 +428,7 @@ fn decode_composite(
             if planes.len() < 3 {
                 return Err("RGB PSD has fewer than 3 channels".to_owned());
             }
-            let has_a = planes.len() >= 4;
+            let has_a = planes.len() >= 4 && !alpha_plane_opaque(&planes[3]);
             for i in 0..out_pixels {
                 let o = i * 4;
                 rgba[o] = planes[0][i];
@@ -425,7 +442,7 @@ fn decode_composite(
             if planes.len() < 4 {
                 return Err("CMYK PSD has fewer than 4 channels".to_owned());
             }
-            let has_a = planes.len() >= 5;
+            let has_a = planes.len() >= 5 && !alpha_plane_opaque(&planes[4]);
             for i in 0..out_pixels {
                 let c = u32::from(planes[0][i]);
                 let m = u32::from(planes[1][i]);

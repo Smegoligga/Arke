@@ -80,7 +80,7 @@ pub(crate) struct FormatSpec {
     pub(crate) group: FormatGroup,
 }
 
-/// All 17 specialized formats supported by Arke Design Preview.
+/// All 20 specialized design, print, 3D, and CAD formats supported by Arke Design Preview.
 pub(crate) const ALL_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         ext: "psd",
@@ -103,6 +103,16 @@ pub(crate) const ALL_FORMATS: &[FormatSpec] = &[
         group: FormatGroup::Corel,
     },
     FormatSpec {
+        ext: "tif",
+        label: "Print TIFF (.tif)",
+        group: FormatGroup::OtherDesign,
+    },
+    FormatSpec {
+        ext: "tiff",
+        label: "Print TIFF (.tiff)",
+        group: FormatGroup::OtherDesign,
+    },
+    FormatSpec {
         ext: "eps",
         label: "Encapsulated PS (.eps)",
         group: FormatGroup::OtherDesign,
@@ -110,6 +120,11 @@ pub(crate) const ALL_FORMATS: &[FormatSpec] = &[
     FormatSpec {
         ext: "indd",
         label: "InDesign (.indd)",
+        group: FormatGroup::OtherDesign,
+    },
+    FormatSpec {
+        ext: "af",
+        label: "Affinity (.af)",
         group: FormatGroup::OtherDesign,
     },
     FormatSpec {
@@ -251,6 +266,10 @@ pub(crate) struct PluginConfig {
     pub(crate) enabled: bool,
     /// Enabled file extensions.
     pub(crate) extensions: BTreeSet<String>,
+    /// All extensions known when this config was last written (so newly added formats in plugin
+    /// upgrades auto-enable without overriding formats the user explicitly disabled).
+    #[serde(default)]
+    pub(crate) known_extensions: BTreeSet<String>,
     /// Long-side render resolution preset (`800`, `1600`, or `2400`).
     pub(crate) max_side: u32,
     /// Allow falling back to installed Windows Shell Thumbnail Providers (e.g. CorelDRAW).
@@ -259,9 +278,11 @@ pub(crate) struct PluginConfig {
 
 impl Default for PluginConfig {
     fn default() -> Self {
+        let all: BTreeSet<String> = ALL_FORMATS.iter().map(|f| f.ext.to_owned()).collect();
         Self {
             enabled: true,
-            extensions: ALL_FORMATS.iter().map(|f| f.ext.to_owned()).collect(),
+            extensions: all.clone(),
+            known_extensions: all,
             max_side: 1600,
             allow_shell_fallback: true,
         }
@@ -269,6 +290,26 @@ impl Default for PluginConfig {
 }
 
 impl PluginConfig {
+    /// Enables any newly added format in [`ALL_FORMATS`] that did not exist when this config was
+    /// saved, while preserving user opt-outs for previously known formats.
+    fn merge_new_formats(&mut self) {
+        if self.known_extensions.is_empty() {
+            // Upgrade from pre-`known_extensions` configs: mark existing enabled extensions as
+            // known plus auto-enable formats added after the initial plugin release.
+            self.known_extensions = self.extensions.clone();
+            for ext in ["tif", "tiff", "af"] {
+                self.extensions.insert(ext.to_owned());
+                self.known_extensions.insert(ext.to_owned());
+            }
+            return;
+        }
+        for spec in ALL_FORMATS {
+            if self.known_extensions.insert(spec.ext.to_owned()) {
+                self.extensions.insert(spec.ext.to_owned());
+            }
+        }
+    }
+
     /// Builds the `plugin.json` manifest for `executable`.
     pub(crate) fn to_manifest(&self, executable: String) -> PluginManifest {
         PluginManifest {
@@ -293,19 +334,23 @@ pub(crate) fn plugin_install_dir() -> Option<PathBuf> {
 /// Loads [`PluginConfig`] from `dir/config.json` (falling back to `dir/plugin.json`, else defaults).
 pub(crate) fn load_config_in(dir: &Path) -> PluginConfig {
     if let Ok(raw) = std::fs::read_to_string(dir.join("config.json"))
-        && let Ok(cfg) = serde_json::from_str::<PluginConfig>(&raw)
+        && let Ok(mut cfg) = serde_json::from_str::<PluginConfig>(&raw)
     {
+        cfg.merge_new_formats();
         return cfg;
     }
     if let Ok(raw) = std::fs::read_to_string(dir.join("plugin.json"))
         && let Ok(manifest) = serde_json::from_str::<PluginManifest>(&raw)
     {
-        return PluginConfig {
+        let mut cfg = PluginConfig {
             enabled: manifest.enabled,
             extensions: manifest.extensions.into_iter().collect(),
+            known_extensions: BTreeSet::new(),
             max_side: manifest.max_side.unwrap_or(1600),
             allow_shell_fallback: true,
         };
+        cfg.merge_new_formats();
+        return cfg;
     }
     PluginConfig::default()
 }
@@ -518,5 +563,31 @@ mod tests {
 
         uninstall_from(&install_dir).unwrap();
         assert!(!is_installed_in(&install_dir));
+    }
+
+    #[test]
+    fn upgrade_auto_enables_new_formats_and_keeps_opt_outs() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut cfg = PluginConfig::default();
+        // Simulate a config written before `.af` existed where the user opted out of `.dxf`.
+        cfg.extensions.remove("af");
+        cfg.known_extensions.remove("af");
+        cfg.extensions.remove("dxf");
+        save_config_in(dir.path(), &cfg).unwrap();
+
+        let upgraded = load_config_in(dir.path());
+        assert!(upgraded.extensions.contains("af"));
+        assert!(upgraded.known_extensions.contains("af"));
+        assert!(!upgraded.extensions.contains("dxf"));
+
+        // Legacy config without `known_extensions` also auto-enables `tif`, `tiff`, and `af`.
+        let legacy_json = r#"{"enabled":true,"extensions":["psd","ai"],"max_side":1600,"allow_shell_fallback":true}"#;
+        std::fs::write(dir.path().join("config.json"), legacy_json).unwrap();
+        let legacy = load_config_in(dir.path());
+        assert!(legacy.extensions.contains("tif"));
+        assert!(legacy.extensions.contains("tiff"));
+        assert!(legacy.extensions.contains("af"));
+        assert!(legacy.extensions.contains("psd"));
+        assert!(!legacy.extensions.contains("dxf"));
     }
 }

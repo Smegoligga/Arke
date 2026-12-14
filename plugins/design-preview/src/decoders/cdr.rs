@@ -1,16 +1,17 @@
 //! CorelDRAW (`.cdr`) 3-tier preview decoder.
 //!
 //! 1. **Tier 1 — Modern ZIP Container (CorelDRAW X4 through 2026)**:
-//!    Reads multi-page previews (`previews/page1.png`, `previews/page2.png`, ...) or the document
-//!    thumbnail (`previews/thumbnail.png`, `metadata/thumbnails/thumbnail.png`, or any embedded
-//!    `.png`/`.bmp`/`.jpg` under `previews/` or `metadata/thumbnails/`), plus container metadata.
+//!    Reads multi-page previews (`previews/page1.png`, `previews/page2.png`, ...) and prefers the
+//!    higher-resolution document preview (`previews/thumbnail.png`, `metadata/thumbnails/thumbnail.png`)
+//!    on page 1 whenever it has more pixels or avoids a blank page frame, while keeping the full
+//!    multi-page count for page navigation.
 //! 2. **Tier 2 — Legacy RIFF Container (CorelDRAW v7–X3)**:
 //!    Parses the `RIFF .... CDR*` chunk tree, locates the `DISP` Windows DIB bitmap chunk, prepends
 //!    a valid 14-byte `BITMAPFILEHEADER`, and decodes it via `image`.
 //! 3. **Tier 3 — Windows Shell Thumbnail Provider Fallback**:
-//!    If the user has CorelDRAW (or Corel Graphics Windows Shell Extension) installed and the
-//!    embedded preview is missing or small (`< 256 px`), asks Windows' Shell Thumbnail Provider
-//!    for a sharper render.
+//!    If the container has no usable embedded preview (or an icon-sized legacy RIFF thumbnail
+//!    `< 128 px`) and CorelDRAW's Windows Shell Extension is installed, asks Windows' Shell
+//!    Thumbnail Provider as a fallback.
 
 use std::fs::File;
 use std::io::Read;
@@ -46,11 +47,13 @@ pub(crate) fn decode(
         best = Some(riff_preview);
     }
 
-    // If embedded preview is missing or tiny (< 256 px on single-page files), try Corel's own
-    // Windows Shell Thumbnail Provider when installed and allowed.
+    // Only fall back to Windows' Shell Thumbnail Provider when the container had no usable preview
+    // (or an icon-sized legacy RIFF thumbnail < 128 px). CorelDRAW's own `ShellVista.dll` on modern
+    // ZIP `.cdr` files only bilinearly stretches `previews/thumbnail.png`, which adds blur and IPC
+    // bloat without adding real vector detail.
     let should_upgrade = match &best {
         None => true,
-        Some(p) => p.pages == 1 && p.image.width().max(p.image.height()) < 256,
+        Some(p) => page == 0 && p.image.width().max(p.image.height()) < 128,
     };
     if allow_shell_fallback
         && should_upgrade
@@ -60,6 +63,7 @@ pub(crate) fn decode(
             shell_img.width().max(shell_img.height()) > b.image.width().max(b.image.height())
         });
         if keep_shell {
+            let pages = best.as_ref().map_or(1, |b| b.pages);
             let mut meta = best.map_or_else(
                 || vec![("Format".to_owned(), "CorelDRAW (CDR)".to_owned())],
                 |b| b.meta,
@@ -68,7 +72,7 @@ pub(crate) fn decode(
             return Ok(DecodedPreview {
                 image: shell_img,
                 page: 0,
-                pages: 1,
+                pages,
                 meta,
             });
         }
@@ -131,10 +135,23 @@ fn decode_cdr_zip(path: &Path, page: u32) -> Result<DecodedPreview, String> {
         let pages = page_entries.len() as u32;
         let idx = (page as usize).min(page_entries.len() - 1);
         let (_, zip_index) = page_entries[idx];
-        let image = read_zip_image_by_index(&mut archive, zip_index)?;
+        let (mut image, page_bytes) = read_zip_image_by_index(&mut archive, zip_index)?;
+        // On page 1 (`idx == 0`), compare `previews/page1.png` (typically 181×256, or blank white
+        // when artwork sits outside the page frame) against `previews/thumbnail.png` (typically
+        // 256×350–384 px with the full composition) while keeping the full multi-page count.
+        if idx == 0 {
+            for &(_, fb_index) in &fallback_entries {
+                if let Ok((thumb, thumb_bytes)) = read_zip_image_by_index(&mut archive, fb_index) {
+                    if prefers_cdr_thumbnail(&image, page_bytes, &thumb, thumb_bytes) {
+                        image = thumb;
+                    }
+                    break;
+                }
+            }
+        }
         meta.push((
             "Preview Size".to_owned(),
-            format!("{} × {} px", image.width(), image.height()),
+            format!("{} × {} px (Corel embedded)", image.width(), image.height()),
         ));
         return Ok(DecodedPreview {
             image,
@@ -145,10 +162,10 @@ fn decode_cdr_zip(path: &Path, page: u32) -> Result<DecodedPreview, String> {
     }
 
     for &(_, zip_index) in &fallback_entries {
-        if let Ok(image) = read_zip_image_by_index(&mut archive, zip_index) {
+        if let Ok((image, _)) = read_zip_image_by_index(&mut archive, zip_index) {
             meta.push((
                 "Preview Size".to_owned(),
-                format!("{} × {} px", image.width(), image.height()),
+                format!("{} × {} px (Corel embedded)", image.width(), image.height()),
             ));
             return Ok(DecodedPreview {
                 image,
@@ -160,6 +177,21 @@ fn decode_cdr_zip(path: &Path, page: u32) -> Result<DecodedPreview, String> {
     }
 
     Err("CDR ZIP archive contains no preview images".to_owned())
+}
+
+/// Returns `true` when `previews/thumbnail.png` should replace `previews/page1.png` on page 1.
+fn prefers_cdr_thumbnail(
+    page_img: &RgbaImage,
+    page_bytes: usize,
+    thumb_img: &RgbaImage,
+    thumb_bytes: usize,
+) -> bool {
+    let page_area = u64::from(page_img.width()) * u64::from(page_img.height());
+    let thumb_area = u64::from(thumb_img.width()) * u64::from(thumb_img.height());
+    let page_looks_blank = page_bytes < 2048 && thumb_bytes >= page_bytes.saturating_mul(2);
+    page_looks_blank
+        || thumb_area > page_area
+        || (thumb_area == page_area && thumb_bytes > page_bytes)
 }
 
 fn parse_cdr_page_image(lower: &str) -> Option<u32> {
@@ -189,7 +221,7 @@ fn is_raster_ext(path_str: &str) -> bool {
 fn read_zip_image_by_index(
     archive: &mut zip::ZipArchive<File>,
     zip_index: usize,
-) -> Result<RgbaImage, String> {
+) -> Result<(RgbaImage, usize), String> {
     let entry = archive
         .by_index(zip_index)
         .map_err(|e| format!("missing ZIP entry #{zip_index}: {e}"))?;
@@ -198,7 +230,9 @@ fn read_zip_image_by_index(
         .take(MAX_ZIP_PREVIEW)
         .read_to_end(&mut bytes)
         .map_err(|e| format!("failed reading ZIP entry #{zip_index}: {e}"))?;
-    decode_bounded_image(&bytes, None)
+    let raw_len = bytes.len();
+    let img = decode_bounded_image(&bytes, None)?;
+    Ok((img, raw_len))
 }
 
 fn decode_cdr_riff(path: &Path) -> Result<DecodedPreview, String> {
@@ -352,6 +386,43 @@ mod tests {
         }
         let bs = decode(&bs_path, 0, 800, false).expect("backslash ZIP entry");
         assert_eq!(bs.image.get_pixel(0, 0).0, [12, 34, 56, 255]);
+    }
+
+    #[test]
+    fn page0_prefers_higher_res_thumbnail_while_preserving_page_count() {
+        let make_png = |w: u32, h: u32, rgb: [u8; 3]| {
+            let img = RgbaImage::from_pixel(w, h, image::Rgba([rgb[0], rgb[1], rgb[2], 255]));
+            let mut out = Vec::new();
+            image::DynamicImage::ImageRgba8(img)
+                .write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png)
+                .unwrap();
+            out
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("catalog.cdr");
+        {
+            let f = File::create(&path).unwrap();
+            let mut zip = zip::ZipWriter::new(f);
+            let opts = zip::write::SimpleFileOptions::default();
+            zip.start_file("previews/page1.png", opts).unwrap();
+            zip.write_all(&make_png(16, 24, [200, 40, 40])).unwrap();
+            zip.start_file("previews/page2.png", opts).unwrap();
+            zip.write_all(&make_png(16, 24, [40, 200, 80])).unwrap();
+            zip.start_file("previews/thumbnail.png", opts).unwrap();
+            zip.write_all(&make_png(32, 48, [40, 90, 230])).unwrap();
+            zip.finish().unwrap();
+        }
+        let p0 = decode(&path, 0, 800, false).expect("page 0");
+        assert_eq!(p0.pages, 2);
+        assert_eq!(p0.page, 0);
+        assert_eq!(p0.image.dimensions(), (32, 48));
+        assert_eq!(p0.image.get_pixel(1, 1).0, [40, 90, 230, 255]);
+
+        let p1 = decode(&path, 1, 800, false).expect("page 1");
+        assert_eq!(p1.pages, 2);
+        assert_eq!(p1.page, 1);
+        assert_eq!(p1.image.dimensions(), (16, 24));
+        assert_eq!(p1.image.get_pixel(1, 1).0, [40, 200, 80, 255]);
     }
 
     #[test]

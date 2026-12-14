@@ -1,7 +1,7 @@
 //! Additional design & illustration format decoders:
 //! - **EPS** (`.eps`): DOS Binary EPS embedded TIFF preview (`0xC5D0D3C6`), XMP thumbnail, PostScript metadata.
 //! - **Adobe InDesign** (`.indd`): XMP embedded thumbnail (`xmpGImg:image`), page count & dimensions.
-//! - **Affinity Suite** (`.afdesign`, `.afphoto`, `.afpub`): bounded embedded PNG extraction.
+//! - **Affinity Suite** (`.af`, `.afdesign`, `.afphoto`, `.afpub`): tail-first `Thmb` preview PNG extraction.
 //! - **Krita / OpenRaster** (`.kra`, `.ora`): ZIP `mergedimage.png` / `preview.png` + `maindoc.xml` metadata.
 //! - **Sketch** (`.sketch`): ZIP `previews/preview.png` + `meta.json` page count.
 //! - **Clip Studio Paint** (`.clip`): bounded embedded PNG extraction from SQLite container.
@@ -16,7 +16,7 @@ use image::{ImageFormat, RgbaImage};
 use super::ai::{find_ps_header_value, format_bbox_mm};
 use super::{
     DecodedPreview, MAX_SCAN_BYTES, composite_checkerboard, decode_bounded_image, read_head,
-    shell_thumbnail_fallback,
+    read_tail, shell_thumbnail_fallback,
 };
 
 /// PNG file signature (`\x89PNG\r\n\x1a\n`).
@@ -152,24 +152,43 @@ pub(crate) fn decode_indd(
     Err("INDD file has no embedded XMP preview".to_owned())
 }
 
-/// Decodes Affinity Suite files (`.afdesign`, `.afphoto`, `.afpub`) by extracting their largest
-/// embedded PNG preview stream.
+/// Decodes Affinity Suite files (`.af`, `.afdesign`, `.afphoto`, `.afpub`).
+///
+/// Affinity's Persona binary container appends incremental revisions and stores the rendered
+/// document thumbnail near the tail, preceded within ~24–40 bytes by a `Thmb` marker. Scanning the
+/// tail first finds the true page preview even on multi-hundred-MB files and avoids returning raw
+/// embedded raster layers (`#Fil` / `kniL`).
 pub(crate) fn decode_affinity(
     path: &Path,
     ext: &str,
     max_side: u32,
     allow_shell_fallback: bool,
 ) -> Result<DecodedPreview, String> {
+    const AFFINITY_SCAN_LIMIT: u64 = 16 * 1024 * 1024;
     let label = match ext {
+        "af" => "Affinity",
         "afdesign" => "Affinity Designer",
         "afphoto" => "Affinity Photo",
         "afpub" => "Affinity Publisher",
         _ => "Affinity Document",
     };
-    let head = read_head(path, 16 * 1024 * 1024)?;
+    let file_len = std::fs::metadata(path).map_or(0, |m| m.len());
+    let tail = read_tail(path, AFFINITY_SCAN_LIMIT)?;
     let mut meta = vec![("Format".to_owned(), label.to_owned())];
 
-    if let Some(mut img) = extract_largest_embedded_png(&head) {
+    let embedded = extract_affinity_thmb_png(&tail)
+        .or_else(|| {
+            if file_len > AFFINITY_SCAN_LIMIT {
+                read_head(path, AFFINITY_SCAN_LIMIT).ok().and_then(|head| {
+                    extract_affinity_thmb_png(&head).or_else(|| extract_largest_embedded_png(&head))
+                })
+            } else {
+                None
+            }
+        })
+        .or_else(|| extract_largest_embedded_png(&tail));
+
+    if let Some(mut img) = embedded {
         composite_checkerboard(&mut img);
         meta.push((
             "Preview Size".to_owned(),
@@ -193,6 +212,43 @@ pub(crate) fn decode_affinity(
     }
 
     Err(format!("{label} file contains no readable PNG preview"))
+}
+
+/// Locates the latest Affinity Persona `Thmb`-tagged document preview PNG inside `buf`.
+fn extract_affinity_thmb_png(buf: &[u8]) -> Option<RgbaImage> {
+    const THMB: &[u8; 4] = b"Thmb";
+    const MAX_GAP: usize = 96;
+    let mut end_cursor = buf.len();
+    let mut attempts = 0usize;
+
+    while end_cursor >= THMB.len() && attempts < MAX_PNG_SIG_SCANS {
+        let Some(pos) = buf[..end_cursor]
+            .windows(THMB.len())
+            .rposition(|w| w == THMB)
+        else {
+            break;
+        };
+        attempts += 1;
+        let search_start = pos + THMB.len();
+        let search_end = search_start
+            .saturating_add(MAX_GAP + PNG_SIG.len())
+            .min(buf.len());
+        if let Some(rel) = buf[search_start..search_end]
+            .windows(PNG_SIG.len())
+            .position(|w| w == PNG_SIG)
+        {
+            let png_start = search_start + rel;
+            if let Some(png_end) = png_stream_end(buf, png_start)
+                && png_end - png_start <= MAX_PNG_BLOB
+                && let Ok(rgba) =
+                    decode_bounded_image(&buf[png_start..png_end], Some(ImageFormat::Png))
+            {
+                return Some(rgba);
+            }
+        }
+        end_cursor = pos;
+    }
+    None
 }
 
 /// Decodes Krita (`.kra`) and OpenRaster (`.ora`) ZIP containers.
@@ -460,6 +516,37 @@ mod tests {
         std::fs::write(&af_path, &blob).unwrap();
         let af = decode_affinity(&af_path, "afdesign", 800, false).expect("Affinity preview");
         assert_eq!(af.image.dimensions(), (32, 24));
+    }
+
+    #[test]
+    fn affinity_prefers_latest_thmb_png_over_larger_embedded_photo() {
+        let make_png = |w: u32, h: u32, rgba: [u8; 4]| {
+            let img = RgbaImage::from_pixel(w, h, image::Rgba(rgba));
+            let mut out = Vec::new();
+            image::DynamicImage::ImageRgba8(img)
+                .write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png)
+                .unwrap();
+            out
+        };
+        let mut blob = Vec::new();
+        blob.extend_from_slice(b"\x00\xFFKA\x0B\x00\x00\x00Persona-header");
+        // Larger linked photo asset inside the document (must NOT win over `Thmb`).
+        blob.extend_from_slice(b"kniL..eziS~c......-ataD~c..");
+        blob.extend_from_slice(&make_png(64, 48, [10, 200, 10, 255]));
+        // Older revision `Thmb` (red).
+        blob.extend_from_slice(b"doc.dat\0\0\0\0Thmb\0\0\0\0padding123456");
+        blob.extend_from_slice(&make_png(16, 20, [220, 30, 30, 255]));
+        // Latest revision `Thmb` near tail (blue).
+        blob.extend_from_slice(b"edc/\0\0\0\0Thmb\0\0\0\0latest-rev-hdr");
+        blob.extend_from_slice(&make_png(24, 32, [30, 90, 240, 255]));
+        blob.extend_from_slice(b"eof-trailer");
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("book.af");
+        std::fs::write(&path, &blob).unwrap();
+        let decoded = decode_affinity(&path, "af", 800, false).expect("Affinity .af preview");
+        assert_eq!(decoded.image.dimensions(), (24, 32));
+        assert_eq!(decoded.image.get_pixel(0, 0).0, [30, 90, 240, 255]);
     }
 
     #[test]

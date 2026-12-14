@@ -6,6 +6,7 @@ pub(crate) mod cdr;
 pub(crate) mod design_extra;
 pub(crate) mod mesh3d;
 pub(crate) mod psd;
+pub(crate) mod tiff;
 
 use std::io::Cursor;
 use std::path::Path;
@@ -52,11 +53,12 @@ pub(crate) fn decode_file(
     let max_side = max_side.clamp(128, 3200);
     let mut out = match ext.as_str() {
         "psd" | "psb" => psd::decode(path, max_side, config.allow_shell_fallback)?,
+        "tif" | "tiff" => tiff::decode(path, page, max_side, config.allow_shell_fallback)?,
         "ai" => ai::decode(path, page, max_side, config.allow_shell_fallback)?,
         "cdr" => cdr::decode(path, page, max_side, config.allow_shell_fallback)?,
         "eps" => design_extra::decode_eps(path, max_side, config.allow_shell_fallback)?,
         "indd" => design_extra::decode_indd(path, max_side, config.allow_shell_fallback)?,
-        "afdesign" | "afphoto" | "afpub" => {
+        "af" | "afdesign" | "afphoto" | "afpub" => {
             design_extra::decode_affinity(path, &ext, max_side, config.allow_shell_fallback)?
         }
         "kra" | "ora" => design_extra::decode_krita(path, max_side)?,
@@ -151,10 +153,30 @@ pub(crate) fn composite_checkerboard(img: &mut RgbaImage) {
     }
 }
 
-/// Reads at most `limit` bytes from `path`.
+/// Reads at most `limit` bytes from the start of `path`.
 pub(crate) fn read_head(path: &Path, limit: u64) -> Result<Vec<u8>, String> {
     use std::io::Read as _;
     let file = std::fs::File::open(path).map_err(|e| format!("open failed: {e}"))?;
+    let mut buf = Vec::new();
+    file.take(limit)
+        .read_to_end(&mut buf)
+        .map_err(|e| format!("read failed: {e}"))?;
+    Ok(buf)
+}
+
+/// Reads at most `limit` bytes from the end (tail) of `path`.
+pub(crate) fn read_tail(path: &Path, limit: u64) -> Result<Vec<u8>, String> {
+    use std::io::{Read as _, Seek as _, SeekFrom};
+    let mut file = std::fs::File::open(path).map_err(|e| format!("open failed: {e}"))?;
+    let len = file
+        .metadata()
+        .map_err(|e| format!("metadata failed: {e}"))?
+        .len();
+    let start = len.saturating_sub(limit);
+    if start > 0 {
+        file.seek(SeekFrom::Start(start))
+            .map_err(|e| format!("seek failed: {e}"))?;
+    }
     let mut buf = Vec::new();
     file.take(limit)
         .read_to_end(&mut buf)
