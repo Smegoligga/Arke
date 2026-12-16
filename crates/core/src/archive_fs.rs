@@ -418,6 +418,7 @@ impl ArchiveFs {
             cancel: &cancel,
             progress: &|_| {},
             decode_legacy: &*self.decode_legacy,
+            local_time: &|_| None,
             password: None,
             workers: 1,
         };

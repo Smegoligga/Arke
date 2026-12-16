@@ -30,6 +30,7 @@ pub(super) mod buttons;
 mod catalog_badges;
 pub(super) mod cells;
 mod context_bar;
+pub(super) mod decor;
 mod flow;
 pub(super) mod list;
 mod photo_scrubber;

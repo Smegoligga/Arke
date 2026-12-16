@@ -20,6 +20,7 @@
     )
 )]
 pub mod disc;
+pub mod env_sync;
 pub mod error;
 pub mod fs_meta;
 pub mod hotkey;

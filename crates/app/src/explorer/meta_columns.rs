@@ -205,6 +205,7 @@ impl Explorer {
             return match sync {
                 CloudSync::Syncing => t!("col.cloud_syncing").into_owned().into(),
                 CloudSync::NotSynced => t!("col.cloud_pending").into_owned().into(),
+                CloudSync::OnlineOnly => t!("col.cloud_online").into_owned().into(),
             };
         }
         if entry.is_cloud_placeholder() {

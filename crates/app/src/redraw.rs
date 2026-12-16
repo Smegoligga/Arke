@@ -49,9 +49,11 @@ impl Stores {
     /// Whether programs run as administrator reach this Arke, for Settings (`machine_class`,
     /// #451).
     pub(crate) const ADMIN_PROGRAMS: Self = Self(1 << 13);
+    /// Folder sizes shown that went out of date (`SizesOutdated`, #1349).
+    pub(crate) const SIZES: Self = Self(1 << 14);
     /// The user file catalog: color tags, per-file notes, collections, and offline volumes
     /// (`CatalogStore`).
-    pub(crate) const CATALOG: Self = Self(1 << 14);
+    pub(crate) const CATALOG: Self = Self(1 << 15);
 
     const fn has(self, part: Self) -> bool {
         self.0 & part.0 == part.0
@@ -112,6 +114,9 @@ pub(crate) fn follow<V: 'static>(stores: Stores, cx: &mut Context<V>) -> Vec<Sub
     }
     if stores.has(Stores::CUT) {
         watch.push(cx.observe_global::<crate::explorer::ops::CutMarks>(|_, cx| cx.notify()));
+    }
+    if stores.has(Stores::SIZES) {
+        watch.push(cx.observe_global::<crate::explorer::sizes::SizesOutdated>(|_, cx| cx.notify()));
     }
     if stores.has(Stores::UPDATE) {
         watch.push(cx.observe_global::<crate::update::UpdateState>(|_, cx| cx.notify()));

@@ -1146,7 +1146,7 @@ impl Shell for ArchiveShell {
     fn net_probe(&self) -> Option<Arc<dyn arke_core::net::NetProbe>> {
         self.inner.net_probe()
     }
-    fn net_connect(&self, request: &NetConnect) -> Result<(), ShellError> {
+    fn net_connect(&self, request: &NetConnect) -> Result<Option<u32>, ShellError> {
         self.inner.net_connect(request)
     }
     fn net_disconnect(&self, drive: &Path) -> Result<(), ShellError> {
@@ -1212,11 +1212,15 @@ impl Shell for ArchiveShell {
         }
         self.inner.cloud_verify(dir, plain)
     }
-    fn cloud_pending_items(&self, dir: &Path, items: &[(Arc<str>, bool)]) -> Vec<Arc<str>> {
+    fn cloud_item_states(
+        &self,
+        dir: &Path,
+        items: &[(Arc<str>, bool)],
+    ) -> Vec<(Arc<str>, arke_core::entry::CloudSync)> {
         if is_archive(dir) {
             return Vec::new();
         }
-        self.inner.cloud_pending_items(dir, items)
+        self.inner.cloud_item_states(dir, items)
     }
     fn folder_visit(&self, slot: u64, visit: Option<FolderVisit>) {
         if visit.as_ref().is_some_and(|v| is_archive(&v.dir)) {
@@ -1226,5 +1230,8 @@ impl Shell for ArchiveShell {
     }
     fn folder_revisit(&self, slot: u64) {
         self.inner.folder_revisit(slot);
+    }
+    fn beep(&self) {
+        self.inner.beep();
     }
 }
