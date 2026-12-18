@@ -231,7 +231,7 @@ dossiers masqués) et sa mémoire, les antivirus que liste Sécurité Windows et
 filtres antivirus du système de fichiers, et pour chaque lecteur son type, son système de fichiers,
 Dev Drive, le verrouillage BitLocker et l'espace libre (noms de volume masqués). Vous voyez le texte
 exact avant tout envoi. Si Arke ne démarre pas, le journal se trouve dans
-`%LOCALAPPDATA%\Arke\arke.log`. Les idées et les corrections de formulation sont aussi les bienvenues
+`%LOCALAPPDATA%\Arke\arke.log` (sous Linux, `~/.local/state/arke/arke.log`). Les idées et les corrections de formulation sont aussi les bienvenues
 sous forme de [tickets](https://github.com/Koimsurai/Arke/issues).
 
 ## Soutenir Arke

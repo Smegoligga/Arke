@@ -97,7 +97,7 @@ If Arke is useful to you, a ⭐ on GitHub helps other people find it.
 - **Keyboard and screen readers**: everything can be reached from the keyboard, every shortcut can be
   changed ([keyboard guide](docs/keyboard.md)), and it works with screen readers (checked with NVDA).
 
-[All features](docs/features.md) · [Changelog](CHANGELOG.md)
+[All features](docs/features.md) · [Questions and known limitations](docs/faq.md) · [All documentation](docs/README.md) · [Changelog](CHANGELOG.md)
 
 ## Performance
 

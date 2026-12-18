@@ -226,7 +226,7 @@ curl -fsSL https://github.com/Koimsurai/Arke/releases/latest/download/install.sh
 антивирусные фильтры файловой системы, а для каждого диска — тип, файловая система, Dev Drive,
 блокировка BitLocker и свободное место (метки скрыты). Перед отправкой вы видите точный текст.
 Если Arke не запускается, журнал находится в
-`%LOCALAPPDATA%\Arke\arke.log`. Идеи и правки формулировок тоже приветствуются в виде
+`%LOCALAPPDATA%\Arke\arke.log` (в Linux — `~/.local/state/arke/arke.log`). Идеи и правки формулировок тоже приветствуются в виде
 [задач](https://github.com/Koimsurai/Arke/issues).
 
 ## Поддержать Arke

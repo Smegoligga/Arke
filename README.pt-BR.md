@@ -223,7 +223,7 @@ servidor e arquivos. Também informa como o Arke está instalado (com os nomes d
 o uso de memória, os antivírus que a Segurança do Windows lista e se estão ativos, os filtros
 antivírus do sistema de arquivos e, de cada unidade, o tipo, o sistema de arquivos, se é Dev Drive,
 o bloqueio do BitLocker e o espaço livre (rótulos ocultos). Você vê o texto exato antes de enviar.
-Se o Arke não iniciar, o log está em `%LOCALAPPDATA%\Arke\arke.log`. Ideias e
+Se o Arke não iniciar, o log está em `%LOCALAPPDATA%\Arke\arke.log` (no Linux, `~/.local/state/arke/arke.log`). Ideias e
 correções de texto também são bem-vindas como [issues](https://github.com/Koimsurai/Arke/issues).
 
 ## Apoiar o Arke

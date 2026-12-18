@@ -227,7 +227,7 @@ verborgen), seinen Speicherverbrauch, die Virenschutzprodukte aus Windows-Sicher
 aktiv sind, die Virenschutz-Dateisystemfilter sowie für jedes Laufwerk Typ, Dateisystem, Dev Drive,
 BitLocker-Sperre und freien Speicher (Bezeichnungen verborgen). Sie sehen den genauen Text, bevor
 etwas gesendet wird. Wenn Arke nicht startet, liegt das Protokoll unter
-`%LOCALAPPDATA%\Arke\arke.log`. Ideen und Korrekturen am Wortlaut sind ebenfalls als
+`%LOCALAPPDATA%\Arke\arke.log` (unter Linux `~/.local/state/arke/arke.log`). Ideen und Korrekturen am Wortlaut sind ebenfalls als
 [Issues](https://github.com/Koimsurai/Arke/issues) willkommen.
 
 ## Arke unterstützen

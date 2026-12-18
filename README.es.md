@@ -224,7 +224,7 @@ carpeta ocultos) y su uso de memoria, los antivirus que muestra Seguridad de Win
 activos, los filtros antivirus del sistema de archivos y, de cada unidad, el tipo, el sistema de
 archivos, si es Dev Drive, el bloqueo de BitLocker y el espacio libre (etiquetas ocultas). Verá el
 texto exacto antes de enviar nada. Si Arke no inicia, el registro está en
-`%LOCALAPPDATA%\Arke\arke.log`. Las ideas y las correcciones de redacción también son bienvenidas
+`%LOCALAPPDATA%\Arke\arke.log` (en Linux, `~/.local/state/arke/arke.log`). Las ideas y las correcciones de redacción también son bienvenidas
 como [incidencias](https://github.com/Koimsurai/Arke/issues).
 
 ## Apoyar a Arke

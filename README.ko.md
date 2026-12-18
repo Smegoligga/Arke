@@ -218,7 +218,7 @@ Linux는 [미리 보기](#linux-미리-보기) 버전이 있습니다. macOS는 
 사용량, Windows 보안에 표시되는 바이러스 백신 제품과 켜짐 여부, 바이러스 백신 파일 시스템 필터,
 드라이브마다 종류, 파일 시스템, Dev Drive 여부, BitLocker 잠금, 남은 공간(레이블은 가림)도
 포함됩니다. 보내기 전에 정확한 내용을 볼 수 있습니다. Arke가 시작되지 않으면 로그는
-`%LOCALAPPDATA%\Arke\arke.log`에 있습니다. 아이디어와 표현 수정도
+`%LOCALAPPDATA%\Arke\arke.log`(Linux에서는 `~/.local/state/arke/arke.log`)에 있습니다. 아이디어와 표현 수정도
 [issue](https://github.com/Koimsurai/Arke/issues)로 환영합니다.
 
 ## Arke 후원하기
