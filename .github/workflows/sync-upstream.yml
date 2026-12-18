@@ -54,6 +54,7 @@ jobs:
           HAS_SYNC_TOKEN: ${{ secrets.UPSTREAM_SYNC_TOKEN != '' }}
           HAS_SIGNING_KEY: ${{ secrets.MINISIGN_SECRET_KEY != '' }}
           AUTO_RELEASE: ${{ github.event_name == 'schedule' || inputs.auto_release == true }}
+          DRY_RUN: ${{ inputs.dry_run == true }}
         run: |
           set -euo pipefail
           git remote add upstream https://github.com/Koimsurai/Arke.git
@@ -68,12 +69,36 @@ jobs:
             echo "ahead=$ahead"
           } >> "$GITHUB_OUTPUT"
 
+          # GitHub forbids the default GITHUB_TOKEN from pushing commits that touch
+          # `.github/workflows/*`. Detect that up front when `UPSTREAM_SYNC_TOKEN` is unset so
+          # scheduled runs warn cleanly instead of burning a Windows build only to fail on push.
+          if [ "$ahead" -gt 0 ] && [ "$HAS_SYNC_TOKEN" != "true" ] && [ "$DRY_RUN" != "true" ]; then
+            workflow_changes="$(git diff --name-only HEAD...upstream/main -- .github/workflows/ | paste -sd ',' - | sed 's/,/, /g')"
+            if [ -n "$workflow_changes" ]; then
+              echo "::warning::Upstream ($upstream_sha) modified workflow files ($workflow_changes), which GITHUB_TOKEN cannot push. Add repository secret UPSTREAM_SYNC_TOKEN (PAT with Contents + Workflows write) or sync locally."
+              {
+                echo "### Upstream sync paused: workflow files changed"
+                echo ""
+                echo "- **Upstream commit:** \`$upstream_sha\` ($ahead new commits)"
+                echo "- **Changed workflow files:** \`$workflow_changes\`"
+                echo "- **Action needed:** Add repository secret \`UPSTREAM_SYNC_TOKEN\` (PAT with \`repo\` + \`workflow\` or Contents + Workflows write), or run \`git fetch upstream && git merge upstream/main && git push origin main\` locally."
+              } >> "$GITHUB_STEP_SUMMARY"
+              {
+                echo "needed=false"
+                echo "conflict=false"
+                echo "release_tag="
+                echo "conflict_files="
+              } >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          fi
+
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
           if [ "$ahead" -gt 0 ]; then
             if ! bash .github/scripts/merge-upstream.sh "$upstream_sha"; then
-              conflicts="$(git diff --name-only --diff-filter=U | paste -sd ', ' -)"
+              conflicts="$(git diff --name-only --diff-filter=U | paste -sd ',' - | sed 's/,/, /g')"
               git merge --abort || true
               {
                 echo "needed=true"
@@ -212,7 +237,14 @@ jobs:
           if [ "$AHEAD" -gt 0 ]; then
             git fetch --no-tags https://github.com/Koimsurai/Arke.git main
             bash .github/scripts/merge-upstream.sh "$UPSTREAM_SHA"
-            git -c "http.https://github.com/.extraheader=$auth_header" push origin HEAD:refs/heads/main
+            if ! git -c "http.https://github.com/.extraheader=$auth_header" push origin HEAD:refs/heads/main; then
+              {
+                echo "### Push to \`main\` failed"
+                echo ""
+                echo "If upstream changed \`.github/workflows/*\`, verify that secret \`UPSTREAM_SYNC_TOKEN\` has \`workflow\` (Workflows: Read and write) permission and has not expired."
+              } >> "$GITHUB_STEP_SUMMARY"
+              exit 1
+            fi
           fi
 
           if [ -n "$RELEASE_TAG" ] && [ "$AUTO_RELEASE" = "true" ]; then
@@ -227,7 +259,7 @@ jobs:
           fi
 
           # Close any previous sync-failure tracking issue now that sync is green.
-          open_issues="$(gh issue list --repo "$REPO" --label upstream-sync --state open --json number --jq '.[].number' || true)"
+          open_issues="$(gh issue list --repo "$REPO" --label upstream-sync --state open --json number --jq '.[].number' 2>/dev/null || true)"
           for num in $open_issues; do
             gh issue close "$num" --repo "$REPO" --comment "Resolved: upstream sync succeeded at \`$UPSTREAM_SHA\`." || true
           done
@@ -254,11 +286,6 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
-          gh label create upstream-sync \
-            --repo "$REPO" \
-            --description "Automated sync from upstream Koimsurai/Arke" \
-            --color "D93F0B" 2>/dev/null || true
-
           if [ "$CONFLICT" = "true" ]; then
             reason="Merge conflict with upstream \`$UPSTREAM_SHA\` in: \`$CONFLICT_FILES\`."
           elif [ "$VERIFY_RESULT" = "failure" ]; then
@@ -278,6 +305,23 @@ jobs:
             "\`\`\`bash" \
             "git fetch upstream && git merge upstream/main" \
             "\`\`\`")"
+
+          {
+            echo "### Upstream sync needs attention"
+            echo ""
+            printf '%s\n' "$body"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          has_issues="$(gh api "repos/$REPO" --jq '.has_issues' 2>/dev/null || echo false)"
+          if [ "$has_issues" != "true" ]; then
+            echo "::notice::Issues are disabled on $REPO; wrote sync failure details to the job summary instead of opening an issue."
+            exit 0
+          fi
+
+          gh label create upstream-sync \
+            --repo "$REPO" \
+            --description "Automated sync from upstream Koimsurai/Arke" \
+            --color "D93F0B" 2>/dev/null || true
 
           existing="$(gh issue list --repo "$REPO" --label upstream-sync --state open --limit 1 --json number --jq '.[0].number // empty')"
           if [ -n "$existing" ]; then
