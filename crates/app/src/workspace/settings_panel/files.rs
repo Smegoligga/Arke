@@ -7,7 +7,9 @@ use std::borrow::Cow;
 use gpui::{AnyElement, ClickEvent, Context, Entity, Focusable as _, Window, div, prelude::*};
 use rust_i18n::t;
 
-use super::rows::{card, choice, command_field, set, sub_row, sub_row_with, switch, text_button};
+use super::rows::{
+    card, choice, command_field, set, sub_row, sub_row_with, switch, text_button, two_controls,
+};
 use super::{Page, SettingsEvent, SettingsPanel};
 use crate::assets::Icon;
 use crate::explorer::drop_policy::DragDefault;
@@ -88,14 +90,6 @@ on_off_row!(
     "folder-sizes",
     folder_sizes
 );
-on_off_row!(
-    browse_archives,
-    Icon::Folder,
-    t!("archive_browse.setting_title"),
-    Some(t!("archive_browse.setting_desc")),
-    "browse-archives",
-    browse_archives
-);
 
 /// "Show thumbnails"; network locations have a line of their own under it.
 pub(super) fn thumbnails(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> AnyElement {
@@ -120,17 +114,12 @@ fn thumbnail_controls(s: &Settings, cx: &mut Context<SettingsPanel>) -> AnyEleme
         return toggle;
     };
     let size = arke_core::format::format_size_base(bytes, s.decimal_sizes);
-    div()
-        .flex()
-        .items_center()
-        .gap(theme::s_12())
-        .child(text_button(
-            "clear-thumbnail-cache",
-            t!("settings.clear_thumbnail_cache", size = size),
-            cx.listener(|_, _: &ClickEvent, _, cx| SettingsPanel::clear_thumbnail_cache(cx)),
-        ))
-        .child(toggle)
-        .into_any_element()
+    let clear = text_button(
+        "clear-thumbnail-cache",
+        t!("settings.clear_thumbnail_cache", size = size),
+        cx.listener(|_, _: &ClickEvent, _, cx| SettingsPanel::clear_thumbnail_cache(cx)),
+    );
+    two_controls(clear, theme::s_12(), toggle)
 }
 
 // Browsing › Clicking and navigating.
@@ -376,18 +365,16 @@ pub(super) fn probe_preview_plugins(cx: &mut Context<SettingsPanel>) {
 /// Installed out-of-process preview plugins (e.g. Arke Design Preview for PSD/AI/CDR/3D/CAD).
 pub(super) fn preview_plugins(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> AnyElement {
     let installed = &p.panel.preview_plugins;
-    let controls = div()
-        .flex()
-        .items_center()
-        .gap(theme::s_8())
-        .child(text_button(
+    let controls = two_controls(
+        text_button(
             "preview-plugins-refresh",
             t!("preview_plugins.refresh"),
             cx.listener(|_, _: &ClickEvent, _, cx| {
                 probe_preview_plugins(cx);
             }),
-        ))
-        .child(text_button(
+        ),
+        theme::s_8(),
+        text_button(
             "preview-plugins-folder",
             t!("preview_plugins.open_folder"),
             cx.listener(|_, _: &ClickEvent, _, cx| {
@@ -404,8 +391,8 @@ pub(super) fn preview_plugins(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> 
                 })
                 .detach();
             }),
-        ))
-        .into_any_element();
+        ),
+    );
     let header = card(
         Icon::Preview,
         t!("preview_plugins.title"),

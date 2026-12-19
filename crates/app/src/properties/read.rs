@@ -79,17 +79,22 @@ pub(super) fn read_items(
             total,
         }
     });
-    let (icon, picture, photo) = single.map_or((None, false, None), |r| hero_of(services, r));
+    // A symbolic link to a file shows what it leads to, as in the list (#1854).
+    let leads_to = single
+        .filter(|r| crate::media::is_file_link(&r.entry))
+        .and_then(|r| crate::media::link_leads_to(shell.as_ref(), services.fs.as_ref(), &r.path))
+        .map(|(path, entry)| Row { path, entry });
+    let (icon, picture, photo) = leads_to
+        .as_ref()
+        .or(single)
+        .map_or((None, false, None), |r| hero_of(services, r));
     // The mark is looked for on files that are here; a cloud file that is not is left alone.
     let blocked = single
         .filter(|r| !r.entry.is_dir_like() && !r.entry.is_cloud_placeholder())
         .is_some_and(|r| shell.is_blocked(&r.path));
     let folder_icon = single
         .filter(|r| {
-            r.entry.is_dir_like()
-                && !is_drive_root(&r.path)
-                && !arke_core::remote::is_remote(&r.path)
-                && !arke_core::archive_path::is_archive_path(&r.path)
+            r.entry.is_dir_like() && !is_drive_root(&r.path) && !arke_core::site::off_disk(&r.path)
         })
         .and_then(|r| crate::platform::sys::read_folder_icon(&r.path));
     let places = if single.is_some_and(|r| r.entry.is_dir_like()) {
@@ -112,6 +117,7 @@ pub(super) fn read_items(
         blocked,
         folder_icon,
         places,
+        archived: None,
     }
 }
 

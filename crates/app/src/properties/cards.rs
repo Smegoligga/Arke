@@ -411,7 +411,8 @@ impl Properties {
     }
 
     fn opens_with_row(&self, cx: &mut Context<Self>) -> Option<CardRow> {
-        self.single().filter(|r| !r.entry.is_dir_like())?;
+        self.single()
+            .filter(|r| !r.entry.is_dir_like() && !self.is_archived())?;
         let app = self
             .loaded
             .as_ref()
@@ -730,8 +731,7 @@ impl Properties {
         let row = self.single().filter(|r| {
             r.entry.is_dir_like()
                 && !super::is_drive_root(&r.path)
-                && !arke_core::remote::is_remote(&r.path)
-                && !arke_core::archive_path::is_archive_path(&r.path)
+                && !arke_core::site::off_disk(&r.path)
         })?;
         let _ = row;
         if !cfg!(windows) {

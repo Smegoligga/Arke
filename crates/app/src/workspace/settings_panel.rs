@@ -67,8 +67,8 @@ pub(crate) use rows::flyout_switch;
 #[cfg(windows)]
 pub(in crate::workspace) use rows::card;
 pub(in crate::workspace) use rows::{
-    Ui, card_min_h, choice_with, expander, expander_spoken, group, group_with, row, row_icon,
-    row_text, set, switch, text_button,
+    Ui, card_min_h, choice_with, expander, expander_spoken, group, row_control, row_icon, row_text,
+    set, text_button,
 };
 pub(in crate::workspace) use startup::{AUTOSTART_TITLE, START_MENU_TITLE};
 pub(in crate::workspace) use tiles::{
@@ -196,8 +196,11 @@ pub(crate) struct SettingsPanel {
     pub(super) dialog_machine_pending: bool,
     /// Installed out-of-process preview plugins discovered asynchronously off the UI thread.
     pub(super) preview_plugins: Vec<crate::explorer::preview_plugins::PluginEntry>,
-    /// The keyboard on the rows of the pinned commands and the "Open with" programs (#836).
+    /// The keyboard on the rows of the "Open with" programs (#836).
     menu_rows: super::menuprefs::RowKeys,
+    /// Context menu › Customize menu order, while it is open: a page of its own over the Context
+    /// menu page (#1431).
+    pub(super) menu_editor: Option<super::menu_editor::Editor>,
     /// About › Updates: the download route (`update_route.rs`).
     route_input: Entity<TextInput>,
     /// The external copy and preview programs' command lines (`external.rs`).
@@ -225,7 +228,7 @@ pub(crate) struct SettingsPanel {
     dropdown_window: Rc<Cell<Option<gpui::AnyWindowHandle>>>,
     /// Thumbnail of the background image, decoded in the background when it changes.
     backdrop: Option<appearance::BackdropThumb>,
-    /// Whether the opacity slider is being dragged.
+    /// Whether a slider (the background's opacity, the default icon size) is being dragged.
     slider_drag: Rc<Cell<bool>>,
     /// "Remove Arke from this PC" confirmation, when open.
     #[cfg(windows)]
@@ -492,6 +495,17 @@ impl Workspace {
         // Open in a new tab as Files does, keeping the folder tab.
         self.open_page_tab(window, cx);
         self.show_settings(window, cx);
+    }
+
+    /// Opens Settings on the page that says what Home shows (the button of a Home with every part
+    /// hidden, #1551).
+    pub(super) fn open_settings_for_home(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_settings(&OpenSettings, window, cx);
+        if let Some(page) = &self.pages.settings {
+            page.panel.update(cx, |panel, cx| {
+                panel.show_category(registry::PageId::SidebarHome.ix(), cx);
+            });
+        }
     }
 
     /// Draws the Settings page over the active tab, which was opened for it (a new tab, or one the
@@ -852,6 +866,7 @@ impl SettingsPanel {
             dialog_machine_pending: false,
             preview_plugins: Vec::new(),
             menu_rows: super::menuprefs::RowKeys::default(),
+            menu_editor: None,
             route_input,
             copy_input,
             preview_input,
@@ -900,11 +915,42 @@ impl SettingsPanel {
         cx.notify();
     }
 
-    /// Esc: an open dropdown closes first, then the page is left.
-    fn close(&mut self, _: &CloseSettings, _: &mut Window, cx: &mut Context<Self>) {
-        if !self.close_dropdown(cx) {
-            cx.emit(SettingsEvent::Close);
+    /// Esc: an open dropdown closes first, then the menu order's page goes back to Context menu,
+    /// then the page is left.
+    fn close(&mut self, _: &CloseSettings, window: &mut Window, cx: &mut Context<Self>) {
+        if self.close_dropdown(cx) {
+            return;
         }
+        if self.menu_editor.is_some() {
+            self.close_menu_editor(window, cx);
+            return;
+        }
+        cx.emit(SettingsEvent::Close);
+    }
+
+    /// Context menu › "Customize menu order": its page, from the top, the keyboard on it (#1431).
+    pub(super) fn open_menu_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // From the search's results too: the page is Context menu's.
+        if let Some(ix) = PAGES
+            .iter()
+            .position(|p| p.id == registry::PageId::ContextMenu)
+        {
+            self.show_category(ix, cx);
+        }
+        let editor = super::menu_editor::Editor::new(cx);
+        window.focus(&editor.page, cx);
+        self.menu_editor = Some(editor);
+        self.dropdown = None;
+        self.scroll.set_offset(point(px(0.), px(0.)));
+        cx.notify();
+    }
+
+    /// Back from the menu order's page to the Context menu page, the keyboard on the page.
+    pub(super) fn close_menu_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.menu_editor = None;
+        self.dropdown = None;
+        window.focus(&self.focus, cx);
+        cx.notify();
     }
 
     /// Closes the open dropdown; `false` when none was open.
@@ -1038,6 +1084,7 @@ impl SettingsPanel {
         if self.category != ix {
             self.category = ix;
             self.dropdown = None;
+            self.menu_editor = None;
             // "Undo" belongs to the page the reset was done on.
             self.reset_note = None;
             self.layout_undo = None;
@@ -1339,6 +1386,11 @@ impl SettingsPanel {
         let row_menu = self.row_menu_list(&ui);
         if query.is_empty() {
             let def = &PAGES[selected];
+            if let Some(editor) = &self.menu_editor
+                && def.id == registry::PageId::ContextMenu
+            {
+                return super::menu_editor::draw(editor, s, &ui, cx);
+            }
             search::page(selected);
             let cards = registry::draw_page(def.id, &page, cx);
             search::finish();

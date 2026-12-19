@@ -27,6 +27,13 @@ which program should. Arke then sees the new File Explorer window, opens the fol
 window, so it shows for a moment. Folders opened from other programs, shortcuts and Win+E go to Arke
 directly. Tracked in [#1862](https://github.com/Koimsurai/Arke/issues/1862).
 
+### Some folders still open in File Explorer while it has a window open
+
+A tab add-on for File Explorer, such as QTTabBar, moves each new File Explorer window into a tab of
+the window already open. Arke then never sees a new window to take the folder from, so the folder
+stays in File Explorer. Without File Explorer windows open, or without the add-on, folders open in
+Arke ([#1974](https://github.com/Koimsurai/Arke/issues/1974)).
+
 ### This PC or Win+E opens my user folder, not the drives
 
 Both open what **Settings › Tabs and windows › New windows open to** says. Pick Home there to see your
@@ -39,11 +46,13 @@ where it stands: [Discussion #1288](https://github.com/Koimsurai/Arke/discussion
 
 ## Context menus
 
-### Items other programs add to the context menu appear late, or say they timed out
+### Items other programs add to the context menu are slow, or say they timed out
 
 Arke reads other programs' menu items in a separate process, so a slow or broken extension can't
-freeze or crash Arke. Extensions that look things up first, such as version control (TortoiseSVN) or
-cloud drives, can take seconds. If a menu keeps timing out, report it with Report a problem.
+freeze or crash Arke. The menu opens with the items it learned the last time for that kind of item,
+and they work as soon as the extension has answered. Extensions that look things up first, such as
+version control (TortoiseSVN) or cloud drives, can take seconds. If a menu keeps timing out, report it
+with Report a problem.
 
 ## Search and views
 
@@ -61,15 +70,12 @@ as soon as Arke starts. More: [The NTFS change journal](change-journal.md).
 
 ## Devices and networks
 
-### Files can't be copied to a phone
+### A phone or camera won't take files
 
-Arke opens phones and other portable devices and copies files from them. Copying to them is tracked
-in [#737](https://github.com/Koimsurai/Arke/issues/737).
-
-### FTP isn't supported
-
-SMB shares, SFTP and WebDAV work. FTP is tracked in
-[#1169](https://github.com/Koimsurai/Arke/issues/1169).
+Arke copies to phones and e-book readers as File Explorer does, but some devices are read-only
+over USB: iPhones, most cameras and locked memory cards. Arke doesn't offer what such a device
+can't do. On an Android phone, pick **File transfer** in the USB notification after plugging it in;
+the phone shows only some folders, or none, until it is unlocked.
 
 ## Installing and updating
 

@@ -14,6 +14,10 @@ catalog.tags:
   fr: "Étiquettes"
   ko: "태그"
   th: "แท็ก"
+  vi: "Thẻ gắn"
+  it: "Tag"
+  pl: "Tagi"
+  uk: "Теги"
 
 catalog.new_tag:
   en: "New tag…"
@@ -27,6 +31,10 @@ catalog.new_tag:
   fr: "Nouvelle étiquette…"
   ko: "새 태그…"
   th: "แท็กใหม่…"
+  vi: "Thẻ mới…"
+  it: "Nuovo tag…"
+  pl: "Nowy tag…"
+  uk: "Новий тег…"
 
 catalog.new_tag_title:
   en: "Create tag"
@@ -40,6 +48,10 @@ catalog.new_tag_title:
   fr: "Créer une étiquette"
   ko: "태그 만들기"
   th: "สร้างแท็ก"
+  vi: "Tạo thẻ"
+  it: "Crea tag"
+  pl: "Utwórz tag"
+  uk: "Створити тег"
 
 catalog.tag_name_placeholder:
   en: "Tag name"
@@ -53,6 +65,10 @@ catalog.tag_name_placeholder:
   fr: "Nom de l'étiquette"
   ko: "태그 이름"
   th: "ชื่อแท็ก"
+  vi: "Tên thẻ"
+  it: "Nome tag"
+  pl: "Nazwa tagu"
+  uk: "Назва тегу"
 
 catalog.no_tags:
   en: "No tags yet"
@@ -66,6 +82,10 @@ catalog.no_tags:
   fr: "Aucune étiquette"
   ko: "태그 없음"
   th: "ยังไม่มีแท็ก"
+  vi: "Chưa có thẻ nào"
+  it: "Nessun tag"
+  pl: "Brak tagów"
+  uk: "Тегів ще немає"
 
 catalog.delete_tag:
   en: "Delete tag"
@@ -79,6 +99,10 @@ catalog.delete_tag:
   fr: "Supprimer l'étiquette"
   ko: "태그 삭제"
   th: "ลบแท็ก"
+  vi: "Xóa thẻ"
+  it: "Elimina tag"
+  pl: "Usuń tag"
+  uk: "Видалити тег"
 
 catalog.remove_tag:
   en: "Remove tag"
@@ -92,6 +116,10 @@ catalog.remove_tag:
   fr: "Retirer l'étiquette"
   ko: "태그 제거"
   th: "นำแท็กออก"
+  vi: "Gỡ thẻ"
+  it: "Rimuovi tag"
+  pl: "Odepnij tag"
+  uk: "Зняти тег"
 
 catalog.add_tag:
   en: "Add tag"
@@ -105,6 +133,10 @@ catalog.add_tag:
   fr: "Ajouter une étiquette"
   ko: "태그 추가"
   th: "เพิ่มแท็ก"
+  vi: "Gắn thẻ"
+  it: "Aggiungi tag"
+  pl: "Dodaj tag"
+  uk: "Додати тег"
 
 catalog.note:
   en: "Note"
@@ -118,6 +150,10 @@ catalog.note:
   fr: "Note"
   ko: "메모"
   th: "บันทึกย่อ"
+  vi: "Ghi chú"
+  it: "Nota"
+  pl: "Notatka"
+  uk: "Нотатка"
 
 catalog.edit_note:
   en: "Edit note…"
@@ -131,6 +167,10 @@ catalog.edit_note:
   fr: "Modifier la note…"
   ko: "메모 편집…"
   th: "แก้ไขบันทึกย่อ…"
+  vi: "Sửa ghi chú…"
+  it: "Modifica nota…"
+  pl: "Edytuj notatkę…"
+  uk: "Редагувати нотатку…"
 
 catalog.note_placeholder:
   en: "Add a note for this item…"
@@ -144,6 +184,10 @@ catalog.note_placeholder:
   fr: "Ajouter une note…"
   ko: "이 항목에 메모 추가…"
   th: "เพิ่มบันทึกย่อสำหรับรายการนี้…"
+  vi: "Thêm ghi chú cho mục này…"
+  it: "Aggiungi una nota per questo elemento…"
+  pl: "Dodaj notatkę do tego elementu…"
+  uk: "Додайте нотатку для цього елемента…"
 
 catalog.save:
   en: "Save"
@@ -157,6 +201,10 @@ catalog.save:
   fr: "Enregistrer"
   ko: "저장"
   th: "บันทึก"
+  vi: "Lưu"
+  it: "Salva"
+  pl: "Zapisz"
+  uk: "Зберегти"
 
 catalog.clear_note:
   en: "Clear"
@@ -170,6 +218,10 @@ catalog.clear_note:
   fr: "Effacer"
   ko: "지우기"
   th: "ล้าง"
+  vi: "Xóa trắng"
+  it: "Cancella"
+  pl: "Wyczyść"
+  uk: "Очистити"
 
 catalog.collections:
   en: "Collections"
@@ -183,6 +235,10 @@ catalog.collections:
   fr: "Collections"
   ko: "컬렉션"
   th: "คอลเลกชัน"
+  vi: "Bộ sưu tập"
+  it: "Raccolte"
+  pl: "Kolekcje"
+  uk: "Колекції"
 
 catalog.new_collection:
   en: "New collection…"
@@ -196,6 +252,10 @@ catalog.new_collection:
   fr: "Nouvelle collection…"
   ko: "새 컬렉션…"
   th: "คอลเลกชันใหม่…"
+  vi: "Bộ sưu tập mới…"
+  it: "Nuova raccolta…"
+  pl: "Nowa kolekcja…"
+  uk: "Нова колекція…"
 
 catalog.new_smart_folder:
   en: "New smart folder…"
@@ -209,6 +269,10 @@ catalog.new_smart_folder:
   fr: "Nouveau dossier intelligent…"
   ko: "새 스마트 폴더…"
   th: "โฟลเดอร์อัจฉริยะใหม่…"
+  vi: "Thư mục thông minh mới…"
+  it: "Nuova cartella smart…"
+  pl: "Nowy folder inteligentny…"
+  uk: "Нова розумна папка…"
 
 catalog.add_to_collection:
   en: "Add to collection"
@@ -222,6 +286,10 @@ catalog.add_to_collection:
   fr: "Ajouter à la collection"
   ko: "컬렉션에 추가"
   th: "เพิ่มไปยังคอลเลกชัน"
+  vi: "Thêm vào bộ sưu tập"
+  it: "Aggiungi alla raccolta"
+  pl: "Dodaj do kolekcji"
+  uk: "Додати до колекції"
 
 catalog.remove_from_collection:
   en: "Remove from collection"
@@ -235,6 +303,10 @@ catalog.remove_from_collection:
   fr: "Retirer de la collection"
   ko: "컬렉션에서 제거"
   th: "นำออกจากคอลเลกชัน"
+  vi: "Gỡ khỏi bộ sưu tập"
+  it: "Rimuovi dalla raccolta"
+  pl: "Usuń z kolekcji"
+  uk: "Вилучити з колекції"
 
 catalog.delete_collection:
   en: "Delete collection"
@@ -248,6 +320,10 @@ catalog.delete_collection:
   fr: "Supprimer la collection"
   ko: "컬렉션 삭제"
   th: "ลบคอลเลกชัน"
+  vi: "Xóa bộ sưu tập"
+  it: "Elimina raccolta"
+  pl: "Usuń kolekcję"
+  uk: "Видалити колекцію"
 
 catalog.save_shelf_as_collection:
   en: "Save shelf as collection…"
@@ -261,6 +337,10 @@ catalog.save_shelf_as_collection:
   fr: "Enregistrer l'étagère comme collection…"
   ko: "선반을 컬렉션으로 저장…"
   th: "บันทึกชั้นวางเป็นคอลเลกชัน…"
+  vi: "Lưu ngăn tạm thành bộ sưu tập…"
+  it: "Salva scaffale come raccolta…"
+  pl: "Zapisz półkę jako kolekcję…"
+  uk: "Зберегти полицю як колекцію…"
 
 catalog.collection_name_placeholder:
   en: "Collection name"
@@ -274,6 +354,10 @@ catalog.collection_name_placeholder:
   fr: "Nom de la collection"
   ko: "컬렉션 이름"
   th: "ชื่อคอลเลกชัน"
+  vi: "Tên bộ sưu tập"
+  it: "Nome raccolta"
+  pl: "Nazwa kolekcji"
+  uk: "Назва колекції"
 
 catalog.smart_query_placeholder:
   en: "Search query (e.g. ext:psd;jpg dm:7d)"
@@ -287,6 +371,10 @@ catalog.smart_query_placeholder:
   fr: "Requête (ex. ext:psd;jpg dm:7d)"
   ko: "검색 쿼리 (예: ext:psd;jpg dm:7d)"
   th: "คำค้นหา (เช่น ext:psd;jpg dm:7d)"
+  vi: "Truy vấn tìm kiếm (vd: ext:psd;jpg dm:7d)"
+  it: "Query di ricerca (es. ext:psd;jpg dm:7d)"
+  pl: "Zapytanie wyszukiwania (np. ext:psd;jpg dm:7d)"
+  uk: "Пошуковий запит (напр. ext:psd;jpg dm:7d)"
 
 catalog.smart_scope_all:
   en: "All indexed drives"
@@ -300,6 +388,10 @@ catalog.smart_scope_all:
   fr: "Tous les lecteurs indexés"
   ko: "인덱싱된 모든 드라이브"
   th: "ไดรฟ์ที่ทำดัชนีทั้งหมด"
+  vi: "Tất cả ổ đĩa đã lập chỉ mục"
+  it: "Tutte le unità indicizzate"
+  pl: "Wszystkie indeksowane dyski"
+  uk: "Усі проіндексовані диски"
 
 catalog.smart_scope_current:
   en: "Current folder"
@@ -313,6 +405,10 @@ catalog.smart_scope_current:
   fr: "Dossier actuel"
   ko: "현재 폴더"
   th: "โฟลเดอร์ปัจจุบัน"
+  vi: "Thư mục hiện tại"
+  it: "Cartella corrente"
+  pl: "Bieżący folder"
+  uk: "Поточна папка"
 
 catalog.create:
   en: "Create"
@@ -326,6 +422,10 @@ catalog.create:
   fr: "Créer"
   ko: "만들기"
   th: "สร้าง"
+  vi: "Tạo"
+  it: "Crea"
+  pl: "Utwórz"
+  uk: "Створити"
 
 catalog.empty:
   en: "No items match"
@@ -339,6 +439,10 @@ catalog.empty:
   fr: "Aucun élément correspondant"
   ko: "일치하는 항목 없음"
   th: "ไม่พบรายการที่ตรงกัน"
+  vi: "Không có mục nào khớp"
+  it: "Nessun elemento corrispondente"
+  pl: "Brak pasujących elementów"
+  uk: "Збігів не знайдено"
 
 catalog.missing_on_disk:
   en: "Missing"
@@ -352,6 +456,10 @@ catalog.missing_on_disk:
   fr: "Introuvable"
   ko: "없음"
   th: "ไม่พบไฟล์"
+  vi: "Bị thiếu"
+  it: "Mancante"
+  pl: "Brak na dysku"
+  uk: "Відсутній"
 
 catalog.reveal:
   en: "Show in folder"
@@ -365,6 +473,10 @@ catalog.reveal:
   fr: "Afficher dans le dossier"
   ko: "폴더에서 보기"
   th: "แสดงในโฟลเดอร์"
+  vi: "Hiển thị trong thư mục"
+  it: "Mostra nella cartella"
+  pl: "Pokaż w folderze"
+  uk: "Показати в папці"
 
 catalog.added_to_collection:
   en: "Added %{count} item(s) to “%{name}”"
@@ -378,6 +490,10 @@ catalog.added_to_collection:
   fr: "%{count} élément(s) ajouté(s) à « %{name} »"
   ko: "“%{name}”에 %{count}개 항목 추가됨"
   th: "เพิ่ม %{count} รายการลงใน “%{name}” แล้ว"
+  vi: "Đã thêm %{count} mục vào “%{name}”"
+  it: "Aggiunti %{count} elementi a “%{name}”"
+  pl: "Dodano %{count} el. do „%{name}”"
+  uk: "Додано %{count} ел. до «%{name}»"
 
 catalog.filter_placeholder:
   en: "Filter items…"
@@ -391,6 +507,10 @@ catalog.filter_placeholder:
   fr: "Filtrer…"
   ko: "항목 필터…"
   th: "กรองรายการ…"
+  vi: "Lọc mục…"
+  it: "Filtra elementi…"
+  pl: "Filtruj elementy…"
+  uk: "Фільтрувати елементи…"
 
 inspect.colors:
   en: "Colors"
@@ -404,6 +524,10 @@ inspect.colors:
   fr: "Couleurs"
   ko: "색상"
   th: "สี"
+  vi: "Màu sắc"
+  it: "Colori"
+  pl: "Kolory"
+  uk: "Кольори"
 
 inspect.copied_hex:
   en: "Copied %{hex}"
@@ -417,6 +541,10 @@ inspect.copied_hex:
   fr: "%{hex} copié"
   ko: "%{hex} 복사됨"
   th: "คัดลอก %{hex} แล้ว"
+  vi: "Đã sao chép %{hex}"
+  it: "Copiato %{hex}"
+  pl: "Skopiowano %{hex}"
+  uk: "Скопійовано %{hex}"
 
 inspect.color_mode:
   en: "Color mode"
@@ -430,6 +558,10 @@ inspect.color_mode:
   fr: "Mode colorimétrique"
   ko: "색상 모드"
   th: "โหมดสี"
+  vi: "Hệ màu"
+  it: "Metodo colore"
+  pl: "Tryb kolorów"
+  uk: "Колірна модель"
 
 inspect.dpi:
   en: "Resolution"
@@ -443,6 +575,10 @@ inspect.dpi:
   fr: "Résolution"
   ko: "해상도"
   th: "ความละเอียด"
+  vi: "Độ phân giải"
+  it: "Risoluzione"
+  pl: "Rozdzielczość"
+  uk: "Роздільна здатність"
 
 inspect.pages:
   en: "Pages"
@@ -456,6 +592,10 @@ inspect.pages:
   fr: "Pages"
   ko: "페이지"
   th: "หน้า"
+  vi: "Số trang"
+  it: "Pagine"
+  pl: "Strony"
+  uk: "Сторінки"
 
 dedup.title:
   en: "Duplicate files"
@@ -469,6 +609,10 @@ dedup.title:
   fr: "Fichiers en double"
   ko: "중복 파일"
   th: "ไฟล์ซ้ำ"
+  vi: "Tệp trùng lặp"
+  it: "File duplicati"
+  pl: "Zduplikowane pliki"
+  uk: "Дублікати файлів"
 
 dedup.find_here:
   en: "Find duplicates here…"
@@ -482,6 +626,10 @@ dedup.find_here:
   fr: "Rechercher les doublons ici…"
   ko: "여기서 중복 파일 찾기…"
   th: "ค้นหาไฟล์ซ้ำที่นี่…"
+  vi: "Tìm tệp trùng lặp tại đây…"
+  it: "Trova duplicati qui…"
+  pl: "Znajdź duplikaty tutaj…"
+  uk: "Знайти дублікати тут…"
 
 dedup.scan:
   en: "Scan"
@@ -495,6 +643,10 @@ dedup.scan:
   fr: "Analyser"
   ko: "검사"
   th: "สแกน"
+  vi: "Quét"
+  it: "Scansiona"
+  pl: "Skanuj"
+  uk: "Сканувати"
 
 dedup.stop:
   en: "Stop"
@@ -508,6 +660,10 @@ dedup.stop:
   fr: "Arrêter"
   ko: "중지"
   th: "หยุด"
+  vi: "Dừng"
+  it: "Interrompi"
+  pl: "Zatrzymaj"
+  uk: "Зупинити"
 
 dedup.scanning:
   en: "Scanning files (%{count} checked)…"
@@ -521,6 +677,10 @@ dedup.scanning:
   fr: "Analyse des fichiers (%{count})…"
   ko: "파일 검사 중 (%{count}개)…"
   th: "กำลังสแกนไฟล์ (ตรวจแล้ว %{count})…"
+  vi: "Đang quét tệp (đã kiểm tra %{count})…"
+  it: "Scansione file (%{count} controllati)…"
+  pl: "Skanowanie plików (sprawdzono %{count})…"
+  uk: "Сканування файлів (перевірено %{count})…"
 
 dedup.hashing:
   en: "Verifying BLAKE3 hashes (%{done}/%{total})…"
@@ -534,6 +694,10 @@ dedup.hashing:
   fr: "Vérification BLAKE3 (%{done}/%{total})…"
   ko: "BLAKE3 해시 확인 중 (%{done}/%{total})…"
   th: "กำลังตรวจสอบแฮช BLAKE3 (%{done}/%{total})…"
+  vi: "Đang xác minh mã băm BLAKE3 (%{done}/%{total})…"
+  it: "Verifica hash BLAKE3 (%{done}/%{total})…"
+  pl: "Weryfikacja skrótów BLAKE3 (%{done}/%{total})…"
+  uk: "Перевірка хешів BLAKE3 (%{done}/%{total})…"
 
 dedup.summary:
   en: "%{groups} duplicate groups · %{size} reclaimable"
@@ -547,6 +711,10 @@ dedup.summary:
   fr: "%{groups} groupes · %{size} récupérables"
   ko: "중복 그룹 %{groups}개 · %{size} 확보 가능"
   th: "%{groups} กลุ่มไฟล์ซ้ำ · คืนพื้นที่ได้ %{size}"
+  vi: "%{groups} nhóm trùng lặp · có thể giải phóng %{size}"
+  it: "%{groups} gruppi duplicati · %{size} recuperabili"
+  pl: "%{groups} grup duplikatów · %{size} do odzyskania"
+  uk: "%{groups} груп дублікатів · можна звільнити %{size}"
 
 dedup.none_found:
   en: "No duplicate files found"
@@ -560,6 +728,10 @@ dedup.none_found:
   fr: "Aucun doublon trouvé"
   ko: "중복 파일이 없습니다"
   th: "ไม่พบไฟล์ซ้ำ"
+  vi: "Không tìm thấy tệp trùng lặp"
+  it: "Nessun file duplicato trovato"
+  pl: "Nie znaleziono zduplikowanych plików"
+  uk: "Дублікатів файлів не знайдено"
 
 dedup.keep_newest:
   en: "Keep newest"
@@ -573,6 +745,10 @@ dedup.keep_newest:
   fr: "Garder les plus récents"
   ko: "최신 유지"
   th: "เก็บไฟล์ใหม่สุด"
+  vi: "Giữ bản mới nhất"
+  it: "Mantieni i più recenti"
+  pl: "Zachowaj najnowsze"
+  uk: "Залишити найновіші"
 
 dedup.keep_oldest:
   en: "Keep oldest"
@@ -586,6 +762,10 @@ dedup.keep_oldest:
   fr: "Garder les plus anciens"
   ko: "가장 오래된 파일 유지"
   th: "เก็บไฟล์เก่าสุด"
+  vi: "Giữ bản cũ nhất"
+  it: "Mantieni i più vecchi"
+  pl: "Zachowaj najstarsze"
+  uk: "Залишити найстаріші"
 
 dedup.keep_shortest:
   en: "Keep shortest path"
@@ -599,6 +779,10 @@ dedup.keep_shortest:
   fr: "Garder le chemin le plus court"
   ko: "가장 짧은 경로 유지"
   th: "เก็บเส้นทางสั้นสุด"
+  vi: "Giữ đường dẫn ngắn nhất"
+  it: "Mantieni percorso più breve"
+  pl: "Zachowaj najkrótszą ścieżkę"
+  uk: "Залишити найкоротший шлях"
 
 dedup.recycle_selected:
   en: "Move %{count} to Recycle Bin (%{size})"
@@ -612,6 +796,10 @@ dedup.recycle_selected:
   fr: "Mettre %{count} à la Corbeille (%{size})"
   ko: "%{count}개를 휴지통으로 이동 (%{size})"
   th: "ย้าย %{count} รายการไปยังถังรีไซเคิล (%{size})"
+  vi: "Chuyển %{count} mục vào Thùng rác (%{size})"
+  it: "Sposta %{count} nel Cestino (%{size})"
+  pl: "Przenieś %{count} do Kosza (%{size})"
+  uk: "Перемістити %{count} у Кошик (%{size})"
 
 dedup.type_all:
   en: "All files"
@@ -625,6 +813,10 @@ dedup.type_all:
   fr: "Tous les fichiers"
   ko: "모든 파일"
   th: "ไฟล์ทั้งหมด"
+  vi: "Tất cả tệp"
+  it: "Tutti i file"
+  pl: "Wszystkie pliki"
+  uk: "Усі файли"
 
 dedup.type_images:
   en: "Images"
@@ -638,6 +830,10 @@ dedup.type_images:
   fr: "Images"
   ko: "이미지"
   th: "รูปภาพ"
+  vi: "Hình ảnh"
+  it: "Immagini"
+  pl: "Obrazy"
+  uk: "Зображення"
 
 dedup.type_design:
   en: "Design"
@@ -651,6 +847,10 @@ dedup.type_design:
   fr: "Design"
   ko: "디자인"
   th: "งานออกแบบ"
+  vi: "Thiết kế"
+  it: "Design"
+  pl: "Projekty"
+  uk: "Дизайн"
 
 dedup.type_videos:
   en: "Videos"
@@ -664,6 +864,10 @@ dedup.type_videos:
   fr: "Vidéos"
   ko: "동영상"
   th: "วิดีโอ"
+  vi: "Video"
+  it: "Video"
+  pl: "Wideo"
+  uk: "Відео"
 
 dedup.type_documents:
   en: "Documents"
@@ -677,6 +881,10 @@ dedup.type_documents:
   fr: "Documents"
   ko: "문서"
   th: "เอกสาร"
+  vi: "Tài liệu"
+  it: "Documenti"
+  pl: "Dokumenty"
+  uk: "Документи"
 
 dedup.type_archives:
   en: "Archives"
@@ -690,6 +898,10 @@ dedup.type_archives:
   fr: "Archives"
   ko: "압축 파일"
   th: "ไฟล์บีบอัด"
+  vi: "Tệp nén"
+  it: "Archivi"
+  pl: "Archiwa"
+  uk: "Архіви"
 
 offline.drives:
   en: "Offline drives"
@@ -703,6 +915,10 @@ offline.drives:
   fr: "Lecteurs hors ligne"
   ko: "오프라인 드라이브"
   th: "ไดรฟ์ออฟไลน์"
+  vi: "Ổ đĩa ngoại tuyến"
+  it: "Unità offline"
+  pl: "Dyski offline"
+  uk: "Офлайн-диски"
 
 offline.save_snapshot:
   en: "Save offline snapshot"
@@ -716,6 +932,10 @@ offline.save_snapshot:
   fr: "Enregistrer un instantané hors ligne"
   ko: "오프라인 스냅샷 저장"
   th: "บันทึกสแนปช็อตออฟไลน์"
+  vi: "Lưu ảnh chụp ngoại tuyến"
+  it: "Salva istantanea offline"
+  pl: "Zapisz migawkę offline"
+  uk: "Зберегти офлайн-знімок"
 
 offline.snapshot_saved:
   en: "Saved offline snapshot of %{name} (%{files} files)"
@@ -729,6 +949,10 @@ offline.snapshot_saved:
   fr: "Instantané de %{name} enregistré (%{files} fichiers)"
   ko: "%{name} 오프라인 스냅샷 저장됨 (파일 %{files}개)"
   th: "บันทึกสแนปช็อตออฟไลน์ของ %{name} แล้ว (%{files} ไฟล์)"
+  vi: "Đã lưu ảnh chụp ngoại tuyến của %{name} (%{files} tệp)"
+  it: "Istantanea offline di %{name} salvata (%{files} file)"
+  pl: "Zapisano migawkę offline dysku %{name} (%{files} plików)"
+  uk: "Збережено офлайн-знімок %{name} (%{files} файлів)"
 
 offline.snapshot_failed:
   en: "Could not save offline snapshot: %{error}"
@@ -742,6 +966,10 @@ offline.snapshot_failed:
   fr: "Impossible d'enregistrer l'instantané : %{error}"
   ko: "오프라인 스냅샷을 저장하지 못했습니다: %{error}"
   th: "ไม่สามารถบันทึกสแนปช็อตออฟไลน์ได้: %{error}"
+  vi: "Không thể lưu ảnh chụp ngoại tuyến: %{error}"
+  it: "Impossibile salvare l'istantanea offline: %{error}"
+  pl: "Nie udało się zapisać migawki offline: %{error}"
+  uk: "Не вдалося зберегти офлайн-знімок: %{error}"
 
 offline.delete_snapshot:
   en: "Remove snapshot"
@@ -755,6 +983,10 @@ offline.delete_snapshot:
   fr: "Supprimer l'instantané"
   ko: "스냅샷 제거"
   th: "ลบสแนปช็อต"
+  vi: "Xóa ảnh chụp"
+  it: "Rimuovi istantanea"
+  pl: "Usuń migawkę"
+  uk: "Видалити знімок"
 
 offline.banner:
   en: "Offline snapshot of %{name} (%{files} files) — reconnect the drive to open files."
@@ -768,6 +1000,10 @@ offline.banner:
   fr: "Instantané hors ligne de %{name} (%{files} fichiers) — reconnectez le lecteur pour ouvrir les fichiers."
   ko: "%{name} 오프라인 스냅샷 (파일 %{files}개) — 파일을 열려면 드라이브를 다시 연결하세요."
   th: "สแนปช็อตออฟไลน์ของ %{name} (%{files} ไฟล์) — เชื่อมต่อไดรฟ์อีกครั้งเพื่อเปิดไฟล์"
+  vi: "Ảnh chụp ngoại tuyến của %{name} (%{files} tệp) — hãy kết nối lại ổ đĩa để mở tệp."
+  it: "Istantanea offline di %{name} (%{files} file) — ricollega l'unità per aprire i file."
+  pl: "Migawka offline dysku %{name} (%{files} plików) — podłącz dysk ponownie, aby otwierać pliki."
+  uk: "Офлайн-знімок %{name} (%{files} файлів) — підключіть диск знову, щоб відкривати файли."
 
 offline.reconnect_notice:
   en: "Drive “%{name}” is offline. Reconnect it to open this file."
@@ -781,6 +1017,10 @@ offline.reconnect_notice:
   fr: "Le lecteur « %{name} » est hors ligne. Reconnectez-le pour ouvrir ce fichier."
   ko: "드라이브 “%{name}”이(가) 오프라인입니다. 파일을 열려면 다시 연결하세요."
   th: "ไดรฟ์ “%{name}” ออฟไลน์อยู่ เชื่อมต่ออีกครั้งเพื่อเปิดไฟล์นี้"
+  vi: "Ổ đĩa “%{name}” đang ngoại tuyến. Hãy kết nối lại để mở tệp này."
+  it: "L'unità “%{name}” è offline. Ricollegala per aprire questo file."
+  pl: "Dysk „%{name}” jest offline. Podłącz go ponownie, aby otworzyć ten plik."
+  uk: "Диск «%{name}» офлайн. Підключіть його знову, щоб відкрити цей файл."
 
 offline.search_placeholder:
   en: "Search inside %{name}…"
@@ -794,6 +1034,10 @@ offline.search_placeholder:
   fr: "Rechercher dans %{name}…"
   ko: "%{name} 내 검색…"
   th: "ค้นหาใน %{name}…"
+  vi: "Tìm trong %{name}…"
+  it: "Cerca in %{name}…"
+  pl: "Szukaj w %{name}…"
+  uk: "Пошук у %{name}…"
 
 offline.badge:
   en: "Offline"
@@ -807,6 +1051,10 @@ offline.badge:
   fr: "Hors ligne"
   ko: "오프라인"
   th: "ออฟไลน์"
+  vi: "Ngoại tuyến"
+  it: "Offline"
+  pl: "Offline"
+  uk: "Офлайн"
 
 offline.include_in_search:
   en: "Include offline drives"
@@ -820,6 +1068,10 @@ offline.include_in_search:
   fr: "Inclure les lecteurs hors ligne"
   ko: "오프라인 드라이브 포함"
   th: "รวมไดรฟ์ออฟไลน์"
+  vi: "Gồm cả ổ đĩa ngoại tuyến"
+  it: "Includi unità offline"
+  pl: "Uwzględnij dyski offline"
+  uk: "Включити офлайн-диски"
 
 catalog.existing_tags:
   en: "Existing tags"
@@ -833,6 +1085,10 @@ catalog.existing_tags:
   fr: "Étiquettes existantes"
   ko: "기존 태그"
   th: "แท็กที่มีอยู่"
+  vi: "Thẻ hiện có"
+  it: "Tag esistenti"
+  pl: "Istniejące tagi"
+  uk: "Наявні теги"
 
 catalog.create_new_tag:
   en: "Or create a new tag"
@@ -846,6 +1102,10 @@ catalog.create_new_tag:
   fr: "Ou créer une nouvelle étiquette"
   ko: "또는 새 태그 만들기"
   th: "หรือสร้างแท็กใหม่"
+  vi: "Hoặc tạo thẻ mới"
+  it: "Oppure crea un nuovo tag"
+  pl: "Lub utwórz nowy tag"
+  uk: "Або створіть новий тег"
 
 catalog.preset_design_7d:
   en: "Design 7d"
@@ -859,6 +1119,10 @@ catalog.preset_design_7d:
   fr: "Design 7j"
   ko: "디자인 7일"
   th: "งานออกแบบ 7 วัน"
+  vi: "Thiết kế 7 ngày"
+  it: "Design 7g"
+  pl: "Projekty 7d"
+  uk: "Дизайн 7 дн."
 
 catalog.preset_images_5mb:
   en: "Images >5MB"
@@ -872,6 +1136,10 @@ catalog.preset_images_5mb:
   fr: "Images >5Mo"
   ko: "이미지 >5MB"
   th: "รูปภาพ >5MB"
+  vi: "Ảnh >5MB"
+  it: "Immagini >5MB"
+  pl: "Obrazy >5MB"
+  uk: "Зображення >5МБ"
 
 catalog.preset_pdfs:
   en: "PDFs"
@@ -885,6 +1153,10 @@ catalog.preset_pdfs:
   fr: "PDF"
   ko: "PDF"
   th: "PDF"
+  vi: "Tệp PDF"
+  it: "PDF"
+  pl: "Pliki PDF"
+  uk: "PDF-файли"
 
 catalog.index_disabled_hint:
   en: "This PC search index is turned off. Enable indexing in Settings to populate whole-PC smart folders."
@@ -898,6 +1170,10 @@ catalog.index_disabled_hint:
   fr: "L’index de recherche « Ce PC » est désactivé. Activez-le dans les Paramètres pour les dossiers intelligents globaux."
   ko: "이 PC 검색 인덱스가 꺼져 있습니다. 전체 PC 스마트 폴더를 보려면 설정에서 인덱싱을 켜세요."
   th: "ดัชนีการค้นหาของพีซีนี้ปิดอยู่ เปิดการทำดัชนีในการตั้งค่าเพื่อแสดงโฟลเดอร์อัจฉริยะทั้งเครื่อง"
+  vi: "Chỉ mục tìm kiếm Máy tính này đang tắt. Hãy bật lập chỉ mục trong Cài đặt để thư mục thông minh toàn máy có dữ liệu."
+  it: "L'indice di ricerca di Questo PC è disattivato. Attiva l'indicizzazione nelle Impostazioni per popolare le cartelle smart."
+  pl: "Indeks wyszukiwania Tego komputera jest wyłączony. Włącz indeksowanie w Ustawieniach, aby zapełnić foldery inteligentne."
+  uk: "Індекс пошуку на цьому ПК вимкнено. Увімкніть індексування в Налаштуваннях, щоб наповнити розумні папки."
 
 dedup.recycle_partial_error:
   en: "Could not move %{count} item(s) to the Recycle Bin (in use or access denied)."
@@ -911,6 +1187,10 @@ dedup.recycle_partial_error:
   fr: "Impossible de déplacer %{count} élément(s) vers la Corbeille (en cours d’utilisation ou accès refusé)."
   ko: "%{count}개 항목을 휴지통으로 이동할 수 없습니다(사용 중이거나 액세스 거부됨)."
   th: "ไม่สามารถย้าย %{count} รายการไปยังถังรีไซเคิลได้ (กำลังใช้งานหรือถูกปฏิเสธการเข้าถึง)"
+  vi: "Không thể chuyển %{count} mục vào Thùng rác (đang được dùng hoặc bị từ chối quyền)."
+  it: "Impossibile spostare %{count} elementi nel Cestino (in uso o accesso negato)."
+  pl: "Nie można przenieść %{count} el. do Kosza (w użyciu lub brak uprawnień)."
+  uk: "Не вдалося перемістити %{count} ел. у Кошик (використовується або відмовлено в доступі)."
 
 catalog.loading:
   en: "Loading…"
@@ -924,6 +1204,10 @@ catalog.loading:
   fr: "Chargement…"
   ko: "불러오는 중…"
   th: "กำลังโหลด…"
+  vi: "Đang tải…"
+  it: "Caricamento…"
+  pl: "Wczytywanie…"
+  uk: "Завантаження…"
 
 catalog.items_count:
   en: "%{count} items"
@@ -937,6 +1221,10 @@ catalog.items_count:
   fr: "%{count} éléments"
   ko: "%{count}개 항목"
   th: "%{count} รายการ"
+  vi: "%{count} mục"
+  it: "%{count} elementi"
+  pl: "%{count} el."
+  uk: "%{count} ел."
 
 access.catalog_tags:
   en: "G"
@@ -950,6 +1238,10 @@ access.catalog_tags:
   fr: "G"
   ko: "G"
   th: "G"
+  vi: "G"
+  it: "G"
+  pl: "G"
+  uk: "Г"
 
 access.catalog_note:
   en: "N"
@@ -963,6 +1255,10 @@ access.catalog_note:
   fr: "N"
   ko: "N"
   th: "N"
+  vi: "U"
+  it: "N"
+  pl: "T"
+  uk: "Н"
 
 access.catalog_collection:
   en: "W"
@@ -976,6 +1272,10 @@ access.catalog_collection:
   fr: "W"
   ko: "W"
   th: "W"
+  vi: "B"
+  it: "R"
+  pl: "L"
+  uk: "К"
 
 access.catalog_dups:
   en: "U"
@@ -989,6 +1289,10 @@ access.catalog_dups:
   fr: "U"
   ko: "U"
   th: "U"
+  vi: "L"
+  it: "U"
+  pl: "Z"
+  uk: "Б"
 
 access.offline_snapshot:
   en: "V"
@@ -1002,3 +1306,7 @@ access.offline_snapshot:
   fr: "V"
   ko: "V"
   th: "V"
+  vi: "V"
+  it: "V"
+  pl: "V"
+  uk: "З"

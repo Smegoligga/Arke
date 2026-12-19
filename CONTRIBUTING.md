@@ -109,6 +109,33 @@ Ground rules for the code:
   [third_party/README.md](third_party/README.md)).
 - Code, comments, log messages and tests are in English.
 
+## Adding a language
+
+Arke's languages are one list, `crates/lang/src/lib.rs`: each entry has the language's name in its
+own words, the system locales that stand for it, whether its menus underline a letter of the words
+or write the access key after them as `(C)`, and its plural forms. Everything else that used to
+name the languages one by one (the setting, its list in Settings, the tests, the platform layer)
+reads it. `cargo xtask i18n add` writes the entry, so a missing field is a decision to make, not a
+compile error to find later:
+
+```bash
+cargo xtask i18n add vi --native "Tiếng Việt" --system vi --keys in-word --plural single \
+    --files <a folder with Files' Strings/ folder> [--files-folder vi-VN] [--with zh-TW]
+```
+
+With `--files` it first takes, from a checkout of Files' `.resw` files that is already on this
+disk (nothing is downloaded), their translation of every text whose English is word for word
+Arke's; their license is in `THIRD_PARTY_NOTICES.md`. It then writes `target/i18n-<code>.tsv`: the
+other texts to translate, with the rules (variables, line breaks, access keys, full stops) and a
+glossary of Files' words for our terms at its top. `cargo xtask i18n merge <code> <file>` takes the
+translated file in, and writes nothing if a text has other `%{variables}` than the English one,
+other line breaks, is empty, or an access key that isn't one letter. `cargo xtask i18n check` makes
+the same checks over every language and over the places that list the languages and can't be made
+from the list (the READMEs' language lines, `.typos.toml`, the changelogs' three languages, the
+installer's); `cargo xtask i18n report` counts, per language, the texts from Files, the
+translator's and those still missing. The app's access-key tests (`access_tests`) check that a
+row's letter is in its word and that no two rows of a menu share one.
+
 ## Releases
 
 Arke ships as a single executable. There are three channels:

@@ -84,9 +84,7 @@ pub(super) fn add_catalog_items(
         [] => current_dir,
         _ => None,
     };
-    if dup_folder.is_some_and(|p| {
-        !arke_core::remote::is_remote(p) && !arke_core::archive_path::is_archive_path(p)
-    }) {
+    if dup_folder.is_some_and(|p| !arke_core::site::off_disk(p)) {
         extra.push(item(
             lab("catalog_dups", t!("dedup.find_here")),
             None,
@@ -101,7 +99,6 @@ pub(super) fn add_catalog_items(
         .iter()
         .position(|e| matches!(e, MenuEntry::Item(it) if it.command == C::Properties))
         .unwrap_or(entries.len());
-    extra.push(MenuEntry::Separator);
     entries.splice(at..at, extra);
 }
 

@@ -1,1226 +1,365 @@
-//! Virtual read-only / cached filesystem layer (`ArchiveFs`) for browsing inside archive files.
-//!
-//! Wraps any inner [`Fs`] (such as `RoutingFs`) and intercepts `archive://...` paths:
-//! - Lists directories from an LRU-cached [`ArchiveTree`] built once per `(archive, mtime, size)`
-//!   using [`crate::archive::list_path`] (supporting `.zip`, `.7z`, `.rar`, `.tar.*` and split sets).
-//! - Reads and stages individual entries on demand for previews, Quick Look, opening, and
-//!   extracting selections without unpacking the entire archive when the format allows seeking
-//!   (`.zip`, `.7z`, `.tar`, `.tar.gz`).
-//! - Never runs on the UI thread (`debug_assert_not_ui_thread`).
+//! What [`crate::Fs`] needs of the archive code to show archives as folders: places in archives
+//! ([`ArchivePath`]) are listed and read through [`ArchiveFs`]. `RoutingFs` in arke-remote sends
+//! them here, as it sends servers' to the connections.
 
-use std::collections::{HashMap, HashSet};
-use std::fs::{self, File, OpenOptions};
-use std::io::{self, BufReader, Read};
-use std::path::{Path, PathBuf};
+use std::collections::HashMap;
+use std::io;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::SystemTime;
 
-use parking_lot::Mutex;
+use rust_i18n::t;
 
-use crate::archive::{
-    ArchiveError, ArchiveKind, ExtractOptions, archive_kind, extract, list_path, safe_relative_path,
-};
+use crate::Entry;
+use crate::archive::{ArchiveKind, ArchiveTree, LeftOut, NodeId, Unchangeable};
 use crate::archive_path::ArchivePath;
-use crate::entry::{Entry, EntryKind};
-use crate::fs::{ChangeCallback, DirIter, Fs, ReadSeek, WatchCallback, debug_assert_not_ui_thread};
+use crate::fs::{DirIter, Listed, ReadSeek};
 
-/// Max entries indexed per archive for virtual browsing.
-const MAX_BROWSE_ITEMS: usize = 250_000;
-/// Number of parsed archive trees kept hot in RAM.
-const MAX_CACHED_TREES: usize = 16;
-/// Max bytes read into memory by [`ArchiveFs::read`] or [`ArchiveFs::open`] before staging to disk.
-const IN_MEMORY_OPEN_MAX: u64 = 16 * 1024 * 1024;
-/// Staging directories kept under the temp cache folder before pruning oldest.
-const MAX_STAGED_ARCHIVES: usize = 12;
-/// Hard per-file uncompressed limit (2 GiB) when staging or extracting entries directly to disk.
-const MAX_EXTRACT_FILE_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+pub use crate::fs::Stale;
 
-static STAGE_TMP_SEQ: AtomicU64 = AtomicU64::new(0);
-
-type LegacyDecoder = Arc<dyn Fn(&[u8]) -> String + Send + Sync>;
-
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-struct CacheKey {
-    archive: PathBuf,
-    modified: Option<SystemTime>,
-    size: u64,
+/// What an archive says of one item, beyond what its folder's listing has ([`Entry`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ItemFacts {
+    /// Uncompressed size; of a folder, of everything below it.
+    pub size: u64,
+    /// Size in the archive, counted the same way; `None` when it isn't known for all of it.
+    pub packed: Option<u64>,
+    /// Files below a folder; 0 for a file.
+    pub files: u64,
+    /// Folders below a folder, itself not counted.
+    pub dirs: u64,
+    /// Taking it out, or something in it, needs the password.
+    pub encrypted: bool,
+    /// When it was modified.
+    pub modified: Option<SystemTime>,
+    /// The CRC-32 the archive states for a file.
+    pub crc32: Option<u32>,
+    /// The number of a zip's compression method; [`crate::archive::zip_method_name`] names it.
+    pub method: Option<u16>,
 }
 
-#[derive(Clone, Debug)]
-struct ArchiveNode {
-    name: String,
-    is_dir: bool,
-    size: u64,
-    modified: Option<SystemTime>,
-}
+impl ItemFacts {
+    /// The part of the uncompressed size compression saves, in percent, as File Explorer's "Ratio"
+    /// column has it. `None` without a packed size, and for nothing.
+    pub fn saved_percent(&self) -> Option<u8> {
+        let packed = self.packed.filter(|_| self.size > 0)?;
+        let saved = self.size.saturating_sub(packed);
+        u8::try_from(u128::from(saved) * 100 / u128::from(self.size)).ok()
+    }
 
-impl ArchiveNode {
-    fn to_entry(&self) -> Entry {
-        let kind = if self.is_dir {
-            EntryKind::Dir
-        } else {
-            EntryKind::File
+    /// What `tree` says of `id`. Goes through everything below a folder once.
+    fn of(tree: &ArchiveTree, id: NodeId) -> Self {
+        let node = tree.node(id);
+        let mut facts = Self {
+            packed: Some(0),
+            modified: node.modified,
+            crc32: node.crc32,
+            method: node.method,
+            ..Self::default()
         };
-        Entry::new(self.name.as_str(), kind, self.size, self.modified, 0)
-    }
-}
-
-struct ArchiveTree {
-    /// Direct children per normalized folder path (`""` is the archive root).
-    dirs: HashMap<String, Vec<ArchiveNode>>,
-    /// Every node (file or folder) keyed by normalized inner path.
-    nodes: HashMap<String, ArchiveNode>,
-}
-
-struct CachedTree {
-    key: CacheKey,
-    tree: Arc<ArchiveTree>,
-    last_used: u64,
-}
-
-#[derive(Default)]
-struct ArchiveCache {
-    tick: u64,
-    trees: Vec<CachedTree>,
-}
-
-/// [`Fs`] wrapper that transparently serves `archive://...` paths while forwarding all other paths
-/// to `inner`.
-pub struct ArchiveFs {
-    inner: Arc<dyn Fs>,
-    decode_legacy: LegacyDecoder,
-    cache: Mutex<ArchiveCache>,
-    stage_lock: Mutex<()>,
-    cache_dir: PathBuf,
-}
-
-impl ArchiveFs {
-    /// Wraps `inner` with virtual archive browsing, caching extracted previews under `cache_dir`.
-    pub fn new(inner: Arc<dyn Fs>, decode_legacy: LegacyDecoder, cache_dir: PathBuf) -> Self {
-        Self {
-            inner,
-            decode_legacy,
-            cache: Mutex::new(ArchiveCache::default()),
-            stage_lock: Mutex::new(()),
-            cache_dir,
-        }
-    }
-
-    /// Drops any cached listing and staged extraction for `archive` (call after mutating a `.zip`).
-    pub fn invalidate(&self, archive: &Path) {
-        let target_key = crate::path::key(archive);
-        let mut cache = self.cache.lock();
-        cache
-            .trees
-            .retain(|entry| crate::path::key(&entry.key.archive) != target_key);
-    }
-
-    /// Returns the legacy code-page decoder shared with [`crate::archive`].
-    #[must_use]
-    pub fn decode_legacy(&self) -> &LegacyDecoder {
-        &self.decode_legacy
-    }
-
-    /// Loads (or retrieves from LRU cache) the directory tree for `archive`.
-    fn load_tree(&self, archive: &Path) -> io::Result<Arc<ArchiveTree>> {
-        debug_assert_not_ui_thread("ArchiveFs::load_tree", archive);
-        let meta = fs::metadata(archive)?;
-        if !meta.is_file() {
-            return Err(io::Error::new(
-                io::ErrorKind::NotFound,
-                format!("archive not found: {}", archive.display()),
-            ));
-        }
-        let key = CacheKey {
-            archive: archive.to_path_buf(),
-            modified: meta.modified().ok(),
-            size: meta.len(),
-        };
-        {
-            let mut cache = self.cache.lock();
-            cache.tick = cache.tick.wrapping_add(1);
-            let tick = cache.tick;
-            if let Some(hit) = cache.trees.iter_mut().find(|c| c.key == key) {
-                hit.last_used = tick;
-                return Ok(Arc::clone(&hit.tree));
-            }
-        }
-        let kind = archive
-            .file_name()
-            .and_then(|n| archive_kind(&n.to_string_lossy()))
-            .ok_or_else(|| {
-                io::Error::new(
-                    io::ErrorKind::InvalidInput,
-                    format!("unsupported archive: {}", archive.display()),
-                )
-            })?;
-        let host_mtime = key.modified;
-        let tree = Arc::new(build_tree(kind, archive, host_mtime, &*self.decode_legacy)?);
-        let mut cache = self.cache.lock();
-        cache.tick = cache.tick.wrapping_add(1);
-        let tick = cache.tick;
-        // Replace any older version of the same archive path before enforcing LRU cap.
-        let target_key = crate::path::key(archive);
-        cache
-            .trees
-            .retain(|c| crate::path::key(&c.key.archive) != target_key);
-        if cache.trees.len() >= MAX_CACHED_TREES
-            && let Some((oldest_idx, _)) = cache
-                .trees
-                .iter()
-                .enumerate()
-                .min_by_key(|(_, c)| c.last_used)
-        {
-            cache.trees.remove(oldest_idx);
-        }
-        cache.trees.push(CachedTree {
-            key,
-            tree: Arc::clone(&tree),
-            last_used: tick,
-        });
-        drop(cache);
-        Ok(tree)
-    }
-
-    /// Stages a single archive file entry to a deterministic path in `cache_dir` and returns the
-    /// local file path on disk (for opening in external apps or random-access previews).
-    ///
-    /// Streams directly to an atomic sibling temp file (never buffers the full entry in RAM) and
-    /// caps extracted output at [`MAX_EXTRACT_FILE_BYTES`].
-    pub fn stage_file(&self, ap: &ArchivePath) -> io::Result<PathBuf> {
-        debug_assert_not_ui_thread("ArchiveFs::stage_file", &ap.archive);
-        if ap.is_root() {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "cannot stage archive root as file",
-            ));
-        }
-        let kind = ap.kind().ok_or_else(|| {
-            io::Error::new(io::ErrorKind::InvalidInput, "unsupported archive format")
-        })?;
-        let meta = fs::metadata(&ap.archive)?;
-        let stage_root = self.stage_dir_for(&ap.archive, meta.modified().ok(), meta.len());
-        let rel = safe_relative_path(ap.inner.as_bytes(), &*self.decode_legacy)
-            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "unsafe path in archive"))?;
-        let target = stage_root.join(&rel);
-        if fs::symlink_metadata(&target).is_ok_and(|m| m.file_type().is_file()) {
-            return Ok(target);
-        }
-        if kind.needs_path() {
-            self.stage_whole_system_archive(kind, &ap.archive, &stage_root)?;
-            if fs::symlink_metadata(&target).is_ok_and(|m| m.file_type().is_file()) {
-                return Ok(target);
-            }
-            return Err(io::Error::new(
-                io::ErrorKind::NotFound,
-                format!("entry not found in archive: {}", ap.inner),
-            ));
-        }
-        if let Some(parent) = target.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        let mut targets = HashMap::with_capacity(1);
-        targets.insert(ap.inner.clone(), target.clone());
-        let cancel = AtomicBool::new(false);
-        extract_files_direct(
-            &ap.archive,
-            kind,
-            &targets,
-            &*self.decode_legacy,
-            &cancel,
-            &mut |_| {},
-            false,
-        )?;
-        if !fs::symlink_metadata(&target).is_ok_and(|m| m.file_type().is_file()) {
-            return Err(io::Error::new(
-                io::ErrorKind::NotFound,
-                format!("entry not found in archive: {}", ap.inner),
-            ));
-        }
-        self.prune_stage_dirs();
-        Ok(target)
-    }
-
-    /// Extracts selected inner paths (`files` or `folders`) from `archive` into `dest_dir`,
-    /// preserving relative structure below each selected item's parent folder (matching Explorer
-    /// drag/copy-out semantics). Returns the top-level created paths.
-    pub fn extract_selection(
-        &self,
-        archive: &Path,
-        inner_paths: &[String],
-        dest_dir: &Path,
-        cancel: &AtomicBool,
-        on_bytes: &mut dyn FnMut(u64),
-    ) -> io::Result<Vec<PathBuf>> {
-        let items: Vec<(String, Option<String>)> =
-            inner_paths.iter().cloned().map(|p| (p, None)).collect();
-        self.extract_selection_mapped(archive, &items, dest_dir, cancel, on_bytes)
-    }
-
-    /// Like [`Self::extract_selection`], but allows each top-level selected item to land under a
-    /// settled replacement name (e.g. "Keep both" conflict resolution).
-    pub fn extract_selection_mapped(
-        &self,
-        archive: &Path,
-        items: &[(String, Option<String>)],
-        dest_dir: &Path,
-        cancel: &AtomicBool,
-        on_bytes: &mut dyn FnMut(u64),
-    ) -> io::Result<Vec<PathBuf>> {
-        debug_assert_not_ui_thread("ArchiveFs::extract_selection_mapped", archive);
-        let kind = archive
-            .file_name()
-            .and_then(|n| archive_kind(&n.to_string_lossy()))
-            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "unsupported archive"))?;
-        if items.is_empty() {
-            return Ok(Vec::new());
-        }
-        let tree = self.load_tree(archive)?;
-        let normalized: Vec<(String, Option<&str>)> = items
-            .iter()
-            .filter_map(|(p, rename)| {
-                let norm = crate::archive_path::normalize_inner(p);
-                (!norm.is_empty()).then_some((norm, rename.as_deref()))
-            })
-            .collect();
-        if normalized.is_empty() {
-            return Ok(Vec::new());
-        }
-        let (plan, top_created) = self.build_extract_plan(&tree, &normalized, dest_dir)?;
-
-        // Create directories first so empty folders survive.
-        for (_, dest, is_dir) in &plan {
-            if *is_dir {
-                fs::create_dir_all(dest)?;
-            } else if let Some(parent) = dest.parent() {
-                fs::create_dir_all(parent)?;
-            }
-        }
-        let file_targets: HashMap<String, PathBuf> = plan
-            .into_iter()
-            .filter(|(_, _, is_dir)| !*is_dir)
-            .map(|(src, dst, _)| (src, dst))
-            .collect();
-        if file_targets.is_empty() {
-            return Ok(top_created);
-        }
-
-        if kind.needs_path() {
-            let meta = fs::metadata(archive)?;
-            let stage_root = self.stage_dir_for(archive, meta.modified().ok(), meta.len());
-            self.stage_whole_system_archive(kind, archive, &stage_root)?;
-            for (inner, dst) in &file_targets {
-                if cancel.load(Ordering::Relaxed) {
-                    return Err(io::Error::new(io::ErrorKind::Interrupted, "cancelled"));
-                }
-                if let Some(rel) = safe_relative_path(inner.as_bytes(), &*self.decode_legacy) {
-                    let src = stage_root.join(rel);
-                    if fs::symlink_metadata(&src).is_ok_and(|m| m.file_type().is_file()) {
-                        let mut reader = BufReader::new(File::open(&src)?);
-                        copy_stream_to_file(&mut reader, dst, cancel, on_bytes, true)?;
-                    }
-                }
-            }
-            return Ok(top_created);
-        }
-
-        extract_files_direct(
-            archive,
-            kind,
-            &file_targets,
-            &*self.decode_legacy,
-            cancel,
-            on_bytes,
-            true,
-        )?;
-        Ok(top_created)
-    }
-
-    #[expect(
-        clippy::type_complexity,
-        reason = "internal helper returning planned (inner, dest, is_dir) entries and created top-level targets"
-    )]
-    fn build_extract_plan(
-        &self,
-        tree: &ArchiveTree,
-        normalized: &[(String, Option<&str>)],
-        dest_dir: &Path,
-    ) -> io::Result<(Vec<(String, PathBuf, bool)>, Vec<PathBuf>)> {
-        let mut plan: Vec<(String, PathBuf, bool)> = Vec::new();
-        let mut top_created: Vec<PathBuf> = Vec::new();
-        let mut seen_top: HashSet<PathBuf> = HashSet::new();
-        for (sel, rename_to) in normalized {
-            let parent_prefix = sel.rfind('/').map_or("", |cut| &sel[..=cut]);
-            let Some(node) = tree.nodes.get(sel) else {
-                continue;
-            };
-            let top_name = match rename_to {
-                Some(custom) => {
-                    crate::path::validate_file_name(custom).map_err(|e| {
-                        io::Error::new(io::ErrorKind::InvalidInput, format!("invalid name: {e}"))
-                    })?;
-                    *custom
-                }
-                None => sel.strip_prefix(parent_prefix).unwrap_or(sel),
-            };
-            let rel_top = safe_relative_path(top_name.as_bytes(), &*self.decode_legacy)
-                .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "unsafe path"))?;
-            let top_dest = dest_dir.join(&rel_top);
-            if seen_top.insert(top_dest.clone()) {
-                top_created.push(top_dest);
-            }
+        let mut pending = vec![id];
+        while let Some(at) = pending.pop() {
+            let node = tree.node(at);
             if node.is_dir {
-                plan.push((sel.clone(), dest_dir.join(&rel_top), true));
-                let dir_prefix = format!("{sel}/");
-                for (path, child) in &tree.nodes {
-                    if let Some(sub) = path.strip_prefix(&dir_prefix)
-                        && let Some(safe_sub) =
-                            safe_relative_path(sub.as_bytes(), &*self.decode_legacy)
-                    {
-                        plan.push((
-                            path.clone(),
-                            dest_dir.join(&rel_top).join(safe_sub),
-                            child.is_dir,
-                        ));
-                    }
-                }
-            } else {
-                plan.push((sel.clone(), dest_dir.join(rel_top), false));
-            }
-        }
-        Ok((plan, top_created))
-    }
-
-    fn stage_dir_for(&self, archive: &Path, modified: Option<SystemTime>, size: u64) -> PathBuf {
-        let mtime_secs = modified
-            .and_then(|t| t.duration_since(SystemTime::UNIX_EPOCH).ok())
-            .map_or(0, |d| d.as_nanos());
-        let key_str = format!("{}|{mtime_secs}|{size}", crate::path::key(archive));
-        let hash = fnv1a_64(key_str.as_bytes());
-        self.cache_dir.join(format!("{hash:016x}"))
-    }
-
-    fn stage_whole_system_archive(
-        &self,
-        kind: ArchiveKind,
-        archive: &Path,
-        stage_root: &Path,
-    ) -> io::Result<()> {
-        let _guard = self.stage_lock.lock();
-        let marker = stage_root.join(".arke-staged");
-        if marker.is_file() {
-            return Ok(());
-        }
-        fs::create_dir_all(stage_root)?;
-        let cancel = AtomicBool::new(false);
-        let opts = ExtractOptions {
-            cancel: &cancel,
-            progress: &|_| {},
-            decode_legacy: &*self.decode_legacy,
-            local_time: &|_| None,
-            password: None,
-            workers: 1,
-        };
-        extract(archive, stage_root, kind, &opts).map_err(archive_to_io)?;
-        let _ = fs::write(&marker, b"ok");
-        self.prune_stage_dirs();
-        Ok(())
-    }
-
-    fn prune_stage_dirs(&self) {
-        let Ok(rd) = fs::read_dir(&self.cache_dir) else {
-            return;
-        };
-        let mut dirs: Vec<(SystemTime, PathBuf)> = rd
-            .flatten()
-            .filter_map(|e| {
-                let path = e.path();
-                let meta = e.metadata().ok()?;
-                meta.is_dir()
-                    .then(|| (meta.modified().unwrap_or(SystemTime::UNIX_EPOCH), path))
-            })
-            .collect();
-        if dirs.len() <= MAX_STAGED_ARCHIVES {
-            return;
-        }
-        dirs.sort_by_key(|(t, _)| *t);
-        let remove_count = dirs.len().saturating_sub(MAX_STAGED_ARCHIVES);
-        for (_, path) in dirs.into_iter().take(remove_count) {
-            let _ = fs::remove_dir_all(path);
-        }
-    }
-}
-
-impl Fs for ArchiveFs {
-    fn read_dir(&self, path: &Path) -> io::Result<DirIter> {
-        let Some(ap) = ArchivePath::from_path(path) else {
-            return self.inner.read_dir(path);
-        };
-        let tree = self.load_tree(&ap.archive)?;
-        if !ap.is_root() {
-            match tree.nodes.get(&ap.inner) {
-                Some(n) if n.is_dir => {}
-                Some(_) => {
-                    return Err(io::Error::new(
-                        io::ErrorKind::NotADirectory,
-                        format!("not a folder in archive: {}", ap.inner),
-                    ));
-                }
-                None => {
-                    return Err(io::Error::new(
-                        io::ErrorKind::NotFound,
-                        format!("folder not found in archive: {}", ap.inner),
-                    ));
-                }
-            }
-        }
-        let entries: Vec<io::Result<Entry>> = tree
-            .dirs
-            .get(&ap.inner)
-            .map_or_default(|nodes| nodes.iter().map(|n| Ok(n.to_entry())).collect());
-        Ok(Box::new(entries.into_iter()))
-    }
-
-    fn stat(&self, path: &Path) -> io::Result<Entry> {
-        let Some(ap) = ArchivePath::from_path(path) else {
-            return self.inner.stat(path);
-        };
-        let tree = self.load_tree(&ap.archive)?;
-        if ap.is_root() {
-            let mtime = fs::metadata(&ap.archive)
-                .ok()
-                .and_then(|m| m.modified().ok());
-            return Ok(Entry::new(ap.name().as_str(), EntryKind::Dir, 0, mtime, 0));
-        }
-        tree.nodes
-            .get(&ap.inner)
-            .map(ArchiveNode::to_entry)
-            .ok_or_else(|| {
-                io::Error::new(
-                    io::ErrorKind::NotFound,
-                    format!("not found in archive: {}", ap.inner),
-                )
-            })
-    }
-
-    fn listed_name(&self, path: &Path) -> Option<String> {
-        if ArchivePath::from_path(path).is_some() {
-            return None;
-        }
-        self.inner.listed_name(path)
-    }
-
-    fn folds_case(&self, folder: &Path) -> bool {
-        if ArchivePath::from_path(folder).is_some() {
-            return false;
-        }
-        self.inner.folds_case(folder)
-    }
-
-    fn watch(&self, path: &Path, on_event: WatchCallback) -> io::Result<Box<dyn Send>> {
-        if let Some(ap) = ArchivePath::from_path(path) {
-            // Watch the host archive's parent folder so external edits to the archive refresh.
-            if let Some(parent) = ap.archive.parent() {
-                let watched_key = crate::path::key(&ap.archive);
-                return self.inner.watch(
-                    parent,
-                    Box::new(move |ev| match ev {
-                        crate::fs::WatchEvent::Rescan => on_event(crate::fs::WatchEvent::Rescan),
-                        crate::fs::WatchEvent::Changed(paths) => {
-                            if paths.iter().any(|p| crate::path::key(p) == watched_key) {
-                                on_event(crate::fs::WatchEvent::Rescan);
-                            }
-                        }
-                        crate::fs::WatchEvent::Partial => {}
-                    }),
-                );
-            }
-            return Err(io::Error::new(
-                io::ErrorKind::Unsupported,
-                "cannot watch archive root",
-            ));
-        }
-        self.inner.watch(path, on_event)
-    }
-
-    fn watch_tree(&self, path: &Path, on_event: WatchCallback) -> io::Result<Box<dyn Send>> {
-        if ArchivePath::from_path(path).is_some() {
-            return Err(io::Error::new(
-                io::ErrorKind::Unsupported,
-                "tree watch not available in archives",
-            ));
-        }
-        self.inner.watch_tree(path, on_event)
-    }
-
-    fn watch_changes(&self, path: &Path, on_change: ChangeCallback) -> io::Result<Box<dyn Send>> {
-        if ArchivePath::from_path(path).is_some() {
-            return self.watch(
-                path,
-                Box::new(move |ev| on_change(crate::fs::ChangeEvent::from(ev))),
-            );
-        }
-        self.inner.watch_changes(path, on_change)
-    }
-
-    fn read(&self, path: &Path, max_len: u64) -> io::Result<Vec<u8>> {
-        let Some(ap) = ArchivePath::from_path(path) else {
-            return self.inner.read(path, max_len);
-        };
-        let kind = ap.kind().ok_or_else(|| {
-            io::Error::new(io::ErrorKind::InvalidInput, "unsupported archive format")
-        })?;
-        if kind.needs_path() {
-            let staged = self.stage_file(&ap)?;
-            return self.inner.read(&staged, max_len);
-        }
-        let tree = self.load_tree(&ap.archive)?;
-        if let Some(node) = tree.nodes.get(&ap.inner)
-            && !node.is_dir
-            && node.size > max_len
-        {
-            return Err(io::Error::new(
-                io::ErrorKind::FileTooLarge,
-                "archive entry exceeds max_len",
-            ));
-        }
-        read_entry_bytes(&ap.archive, kind, &ap.inner, max_len, &*self.decode_legacy)
-    }
-
-    fn read_head(&self, path: &Path, len: u64) -> io::Result<Vec<u8>> {
-        let Some(ap) = ArchivePath::from_path(path) else {
-            return self.inner.read_head(path, len);
-        };
-        let kind = ap.kind().ok_or_else(|| {
-            io::Error::new(io::ErrorKind::InvalidInput, "unsupported archive format")
-        })?;
-        if kind.needs_path() {
-            let staged = self.stage_file(&ap)?;
-            return self.inner.read_head(&staged, len);
-        }
-        read_entry_bytes(&ap.archive, kind, &ap.inner, len, &*self.decode_legacy)
-    }
-
-    fn read_link(&self, path: &Path) -> io::Result<PathBuf> {
-        if ArchivePath::from_path(path).is_some() {
-            return Err(io::Error::new(
-                io::ErrorKind::Unsupported,
-                "links are not followed inside archives",
-            ));
-        }
-        self.inner.read_link(path)
-    }
-
-    fn open(&self, path: &Path) -> io::Result<Box<dyn ReadSeek>> {
-        let Some(ap) = ArchivePath::from_path(path) else {
-            return self.inner.open(path);
-        };
-        let kind = ap.kind().ok_or_else(|| {
-            io::Error::new(io::ErrorKind::InvalidInput, "unsupported archive format")
-        })?;
-        if !kind.needs_path() {
-            let tree = self.load_tree(&ap.archive)?;
-            if let Some(node) = tree.nodes.get(&ap.inner)
-                && !node.is_dir
-                && node.size <= IN_MEMORY_OPEN_MAX
-            {
-                let bytes = read_entry_bytes(
-                    &ap.archive,
-                    kind,
-                    &ap.inner,
-                    IN_MEMORY_OPEN_MAX,
-                    &*self.decode_legacy,
-                )?;
-                return Ok(Box::new(io::Cursor::new(bytes)));
-            }
-        }
-        let staged = self.stage_file(&ap)?;
-        Ok(Box::new(BufReader::new(File::open(staged)?)))
-    }
-
-    fn open_sequential(&self, path: &Path) -> io::Result<Box<dyn ReadSeek>> {
-        if ArchivePath::from_path(path).is_some() {
-            return self.open(path);
-        }
-        self.inner.open_sequential(path)
-    }
-}
-
-fn archive_to_io(err: ArchiveError) -> io::Error {
-    match err {
-        ArchiveError::Open { source, .. }
-        | ArchiveError::Create { source, .. }
-        | ArchiveError::Write { source, .. } => source,
-        other => io::Error::other(other.to_string()),
-    }
-}
-
-fn normalized_entry_name(raw: &[u8], decode_legacy: &dyn Fn(&[u8]) -> String) -> String {
-    let text = match std::str::from_utf8(raw) {
-        Ok(s) => s.to_owned(),
-        Err(_) => decode_legacy(raw),
-    };
-    crate::archive_path::normalize_inner(&text)
-}
-
-fn zip_entry_mtime(dt: Option<zip::DateTime>) -> Option<SystemTime> {
-    let dt = dt?;
-    let civil = jiff::civil::DateTime::new(
-        i16::try_from(dt.year()).ok()?,
-        i8::try_from(dt.month()).ok()?,
-        i8::try_from(dt.day()).ok()?,
-        i8::try_from(dt.hour()).ok()?,
-        i8::try_from(dt.minute()).ok()?,
-        i8::try_from(dt.second()).ok()?,
-        0,
-    )
-    .ok()?;
-    // `jiff` is built without `tz-system`; interpret DOS header timestamps in UTC so we avoid
-    // repeated `TimeZone::system()` failures and WARN log spam on every entry.
-    let zoned = civil.to_zoned(jiff::tz::TimeZone::UTC).ok()?;
-    let secs = zoned.timestamp().as_second();
-    if secs >= 0 {
-        Some(SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(secs.cast_unsigned()))
-    } else {
-        None
-    }
-}
-
-fn build_tree(
-    kind: ArchiveKind,
-    archive: &Path,
-    host_mtime: Option<SystemTime>,
-    decode_legacy: &dyn Fn(&[u8]) -> String,
-) -> io::Result<ArchiveTree> {
-    let mut nodes: HashMap<String, ArchiveNode> = HashMap::new();
-    let mut inserted_from_zip = false;
-
-    // For plain `.zip` files, read the central directory directly so we keep per-entry timestamps.
-    if kind == ArchiveKind::Zip
-        && !archive
-            .file_name()
-            .and_then(|n| n.to_str())
-            .is_some_and(|n| n.to_ascii_lowercase().ends_with(".001"))
-        && let Ok(file) = File::open(archive)
-        && let Ok(mut zip) = zip::ZipArchive::new(BufReader::new(file))
-    {
-        for i in 0..zip.len().min(MAX_BROWSE_ITEMS) {
-            if let Ok(entry) = zip.by_index_raw(i) {
-                let norm = normalized_entry_name(entry.name_raw(), decode_legacy);
-                if norm.is_empty() {
-                    continue;
-                }
-                let name = norm.rsplit('/').next().unwrap_or(&norm).to_owned();
-                let is_dir = entry.is_dir();
-                let size = if is_dir { 0 } else { entry.size() };
-                let modified = zip_entry_mtime(entry.last_modified()).or(host_mtime);
-                nodes.insert(
-                    norm,
-                    ArchiveNode {
-                        name,
-                        is_dir,
-                        size,
-                        modified,
-                    },
-                );
-            }
-        }
-        inserted_from_zip = true;
-    }
-
-    if !inserted_from_zip {
-        let listing =
-            list_path(kind, archive, MAX_BROWSE_ITEMS, decode_legacy).map_err(archive_to_io)?;
-        for item in listing.items {
-            let norm = crate::archive_path::normalize_inner(&item.path);
-            if norm.is_empty() {
+                facts.dirs += u64::from(at != id);
+                pending.extend(tree.children(at));
                 continue;
             }
-            let name = norm.rsplit('/').next().unwrap_or(&norm).to_owned();
-            nodes.insert(
-                norm,
-                ArchiveNode {
-                    name,
-                    is_dir: item.is_dir,
-                    size: if item.is_dir { 0 } else { item.size },
-                    modified: host_mtime,
-                },
-            );
+            facts.files += u64::from(at != id);
+            facts.size = facts.size.saturating_add(node.size);
+            let sum = |(sum, packed): (u64, u64)| sum.saturating_add(packed);
+            facts.packed = facts.packed.zip(node.packed).map(sum);
+            facts.encrypted |= node.encrypted;
         }
+        facts
     }
-
-    // Synthesize any implied intermediate folders missing explicit directory records.
-    let existing_paths: Vec<String> = nodes.keys().cloned().collect();
-    for path in existing_paths {
-        let mut cursor = path.as_str();
-        while let Some(cut) = cursor.rfind('/') {
-            let parent = &cursor[..cut];
-            if !parent.is_empty() && !nodes.contains_key(parent) {
-                let name = parent.rsplit('/').next().unwrap_or(parent).to_owned();
-                nodes.insert(
-                    parent.to_owned(),
-                    ArchiveNode {
-                        name,
-                        is_dir: true,
-                        size: 0,
-                        modified: host_mtime,
-                    },
-                );
-            }
-            cursor = parent;
-        }
-    }
-
-    let mut dirs: HashMap<String, Vec<ArchiveNode>> = HashMap::new();
-    for (path, node) in &nodes {
-        let parent = path
-            .rfind('/')
-            .map_or_else(String::new, |cut| path[..cut].to_owned());
-        dirs.entry(parent).or_default().push(node.clone());
-    }
-    Ok(ArchiveTree { dirs, nodes })
 }
 
-fn read_limited(reader: &mut dyn Read, max_len: u64) -> io::Result<Vec<u8>> {
-    let mut out = Vec::new();
-    let mut limited = reader.take(max_len);
-    limited.read_to_end(&mut out)?;
-    Ok(out)
+/// What an archive says of a folder in it and of the items there ([`ArchiveFs::facts`]): what its
+/// columns, its totals and Properties show.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FolderFacts {
+    /// The archive's format.
+    pub kind: ArchiveKind,
+    /// The archive was read to its end; not yet for one that is still being read through.
+    pub complete: bool,
+    /// What the archive has that isn't listed, in the whole of it.
+    pub left_out: LeftOut,
+    /// Why the archive can't be changed; `None` when it can.
+    pub fixed: Option<Unchangeable>,
+    /// The folder itself.
+    pub folder: ItemFacts,
+    /// The items in it, by name.
+    pub items: HashMap<Arc<str>, ItemFacts>,
 }
 
-fn read_entry_bytes(
-    archive: &Path,
-    kind: ArchiveKind,
-    target_inner: &str,
-    max_len: u64,
-    decode_legacy: &dyn Fn(&[u8]) -> String,
-) -> io::Result<Vec<u8>> {
-    match kind {
-        ArchiveKind::Zip => {
-            let file = File::open(archive)?;
-            let mut zip = zip::ZipArchive::new(BufReader::new(file))
-                .map_err(|e| io::Error::other(e.to_string()))?;
-            let mut match_index = None;
-            for i in 0..zip.len() {
-                if let Ok(raw) = zip.by_index_raw(i)
-                    && !raw.is_dir()
-                    && normalized_entry_name(raw.name_raw(), decode_legacy) == target_inner
-                {
-                    match_index = Some(i);
-                    break;
-                }
-            }
-            let idx = match_index.ok_or_else(|| {
-                io::Error::new(
-                    io::ErrorKind::NotFound,
-                    format!("entry not found: {target_inner}"),
-                )
-            })?;
-            let mut entry = zip
-                .by_index(idx)
-                .map_err(|e| io::Error::other(e.to_string()))?;
-            read_limited(&mut entry, max_len)
+impl FolderFacts {
+    /// What `tree` says of the folder `id` and the items in it. Goes through everything below it:
+    /// a few milliseconds for 100,000 items, so not for the UI thread.
+    pub fn of(tree: &ArchiveTree, id: NodeId) -> Self {
+        let items: HashMap<Arc<str>, ItemFacts> = tree
+            .children(id)
+            .map(|item| (Arc::from(tree.node(item).name), ItemFacts::of(tree, item)))
+            .collect();
+        let mut folder = ItemFacts {
+            packed: Some(0),
+            modified: tree.node(id).modified,
+            ..ItemFacts::default()
+        };
+        for item in tree.children(id) {
+            let node = tree.node(item);
+            let Some(facts) = items.get(node.name) else {
+                continue;
+            };
+            folder.files += facts.files + u64::from(!node.is_dir);
+            folder.dirs += facts.dirs + u64::from(node.is_dir);
+            folder.size = folder.size.saturating_add(facts.size);
+            let sum = |(sum, packed): (u64, u64)| sum.saturating_add(packed);
+            folder.packed = folder.packed.zip(facts.packed).map(sum);
+            folder.encrypted |= facts.encrypted;
         }
-        ArchiveKind::Tar => {
-            let file = File::open(archive)?;
-            read_tar_entry(BufReader::new(file), target_inner, max_len, decode_legacy)
-        }
-        ArchiveKind::TarGz => {
-            let file = File::open(archive)?;
-            read_tar_entry(
-                flate2::read::GzDecoder::new(BufReader::new(file)),
-                target_inner,
-                max_len,
-                decode_legacy,
-            )
-        }
-        ArchiveKind::SevenZip => read_7z_entry(archive, target_inner, max_len, decode_legacy),
-        ArchiveKind::TarXz | ArchiveKind::TarBz2 | ArchiveKind::TarZst | ArchiveKind::Rar => {
-            Err(io::Error::new(
-                io::ErrorKind::Unsupported,
-                "system archive must be staged first",
-            ))
+        Self {
+            kind: tree.kind(),
+            complete: tree.is_complete(),
+            left_out: tree.left_out(),
+            fixed: tree.changeable().err(),
+            folder,
+            items,
         }
     }
 }
 
-fn read_tar_entry(
-    reader: impl Read,
-    target_inner: &str,
-    max_len: u64,
-    decode_legacy: &dyn Fn(&[u8]) -> String,
-) -> io::Result<Vec<u8>> {
-    let mut tar = tar::Archive::new(reader);
-    for entry in tar.entries()? {
-        let mut entry = entry?;
-        if !matches!(
-            entry.header().entry_type(),
-            tar::EntryType::Regular | tar::EntryType::Continuous
-        ) {
-            continue;
-        }
-        let norm = normalized_entry_name(&entry.path_bytes(), decode_legacy);
-        if norm == target_inner {
-            return read_limited(&mut entry, max_len);
-        }
-    }
-    Err(io::Error::new(
-        io::ErrorKind::NotFound,
-        format!("entry not found: {target_inner}"),
-    ))
-}
+/// Lists and reads what is inside archives. Background threads only, like [`crate::Fs`]; several
+/// threads may ask at once, for the same archive too.
+///
+/// Errors are the file system's: `NotFound` for an archive or an item that isn't there,
+/// `NotADirectory` for a listing of a file, `PermissionDenied` for an archive file that can't be
+/// opened. Anything else is shown to the user as the error words it, so its text is a localized
+/// one (or a [`crate::net::LocationError`]).
+pub trait ArchiveFs: Send + Sync + 'static {
+    /// The items in `folder`, its subfolders as folders and nothing of what is in them. Names are
+    /// what [`ArchivePath::join`] takes: one name, no separator, no `..`.
+    ///
+    /// Asked again each time the folder is shown and each time the archive file changed, so an
+    /// archive that was read already and hasn't changed since answers from memory.
+    fn list(&self, folder: &ArchivePath) -> io::Result<DirIter>;
 
-fn read_7z_entry(
-    archive: &Path,
-    target_inner: &str,
-    max_len: u64,
-    decode_legacy: &dyn Fn(&[u8]) -> String,
-) -> io::Result<Vec<u8>> {
-    use sevenz_rust2::{Archive, ArchiveReader, EntryDecision, Password};
-    let mut file = BufReader::new(File::open(archive)?);
-    let header = Archive::read(&mut file, &Password::empty())
-        .map_err(|e| io::Error::other(e.to_string()))?;
-    let mut reader = ArchiveReader::from_archive(header, &mut file, Password::empty());
-    let mut found: Option<io::Result<Vec<u8>>> = None;
-    let res = reader.for_each_entries_with_decision(|entry, data| {
-        if entry.is_directory || entry.is_anti_item {
-            return Ok(EntryDecision::Continue);
-        }
-        let norm = normalized_entry_name(entry.name.as_bytes(), decode_legacy);
-        if norm == target_inner {
-            found = Some(read_limited(data, max_len));
-            return Ok(EntryDecision::Stop);
-        }
-        Ok(EntryDecision::Continue)
-    });
-    if let Some(out) = found {
-        return out;
+    /// [`Self::list`] for somebody who looks at the folder: an archive that takes long to read
+    /// gives the items as they come, until `stale` says that they aren't wanted any more, and the
+    /// user may be asked for the password its names take. [`Listed::outdated`] tells whether the
+    /// archive file has changed since.
+    fn list_until(&self, folder: &ArchivePath, stale: Stale) -> io::Result<Listed> {
+        drop(stale);
+        self.list(folder).map(Listed::from)
     }
-    res.map_err(|e| io::Error::other(e.to_string()))?;
-    Err(io::Error::new(
-        io::ErrorKind::NotFound,
-        format!("entry not found: {target_inner}"),
-    ))
-}
 
-fn extract_files_direct(
-    archive: &Path,
-    kind: ArchiveKind,
-    targets: &HashMap<String, PathBuf>,
-    decode_legacy: &dyn Fn(&[u8]) -> String,
-    cancel: &AtomicBool,
-    on_bytes: &mut dyn FnMut(u64),
-    replace_existing: bool,
-) -> io::Result<()> {
-    match kind {
-        ArchiveKind::Zip => {
-            let file = File::open(archive)?;
-            let mut zip = zip::ZipArchive::new(BufReader::new(file))
-                .map_err(|e| io::Error::other(e.to_string()))?;
-            let mut indices: Vec<(usize, PathBuf)> = Vec::new();
-            for i in 0..zip.len() {
-                if let Ok(raw) = zip.by_index_raw(i)
-                    && !raw.is_dir()
-                {
-                    let norm = normalized_entry_name(raw.name_raw(), decode_legacy);
-                    if let Some(dst) = targets.get(&norm) {
-                        indices.push((i, dst.clone()));
-                    }
-                }
-            }
-            for (idx, dst) in indices {
-                if cancel.load(Ordering::Relaxed) {
-                    return Err(io::Error::new(io::ErrorKind::Interrupted, "cancelled"));
-                }
-                let mut entry = zip
-                    .by_index(idx)
-                    .map_err(|e| io::Error::other(e.to_string()))?;
-                copy_stream_to_file(&mut entry, &dst, cancel, on_bytes, replace_existing)?;
-            }
-            Ok(())
-        }
-        ArchiveKind::Tar => {
-            let file = File::open(archive)?;
-            extract_tar_selection(
-                BufReader::new(file),
-                targets,
-                decode_legacy,
-                cancel,
-                on_bytes,
-                replace_existing,
-            )
-        }
-        ArchiveKind::TarGz => {
-            let file = File::open(archive)?;
-            extract_tar_selection(
-                flate2::read::GzDecoder::new(BufReader::new(file)),
-                targets,
-                decode_legacy,
-                cancel,
-                on_bytes,
-                replace_existing,
-            )
-        }
-        ArchiveKind::SevenZip => extract_7z_selection(
-            archive,
-            targets,
-            decode_legacy,
-            cancel,
-            on_bytes,
-            replace_existing,
-        ),
-        ArchiveKind::TarXz | ArchiveKind::TarBz2 | ArchiveKind::TarZst | ArchiveKind::Rar => Err(
-            io::Error::new(io::ErrorKind::Unsupported, "handled via staging"),
-        ),
+    /// One item, as [`Self::list`] gives it. The archive itself is a folder with its name.
+    fn stat(&self, item: &ArchivePath) -> io::Result<Entry>;
+
+    /// All of a file's bytes; an error, without reading them, when there are more than `max_len`.
+    fn read(&self, file: &ArchivePath, max_len: u64) -> io::Result<Vec<u8>>;
+
+    /// Up to `len` bytes from a file's start, unpacking no more than it has to.
+    fn read_head(&self, file: &ArchivePath, len: u64) -> io::Result<Vec<u8>>;
+
+    /// A file for reading in any order.
+    fn open(&self, file: &ArchivePath) -> io::Result<Box<dyn ReadSeek>>;
+
+    /// What the archive says of `folder` and its items: [`FolderFacts::of`] the tree
+    /// [`Self::list`] answers from. Asked once the folder is listed, never before.
+    fn facts(&self, folder: &ArchivePath) -> io::Result<FolderFacts> {
+        let _ = folder;
+        Err(io::Error::new(io::ErrorKind::Unsupported, not_available()))
     }
 }
 
-fn extract_tar_selection(
-    reader: impl Read,
-    targets: &HashMap<String, PathBuf>,
-    decode_legacy: &dyn Fn(&[u8]) -> String,
-    cancel: &AtomicBool,
-    on_bytes: &mut dyn FnMut(u64),
-    replace_existing: bool,
-) -> io::Result<()> {
-    let mut tar = tar::Archive::new(reader);
-    let mut extracted: HashSet<String> = HashSet::with_capacity(targets.len());
-    for entry in tar.entries()? {
-        if cancel.load(Ordering::Relaxed) {
-            return Err(io::Error::new(io::ErrorKind::Interrupted, "cancelled"));
-        }
-        let mut entry = entry?;
-        if !matches!(
-            entry.header().entry_type(),
-            tar::EntryType::Regular | tar::EntryType::Continuous
-        ) {
-            continue;
-        }
-        let norm = normalized_entry_name(&entry.path_bytes(), decode_legacy);
-        if let Some(dst) = targets.get(&norm) {
-            copy_stream_to_file(&mut entry, dst, cancel, on_bytes, replace_existing)?;
-            extracted.insert(norm);
-            if extracted.len() == targets.len() {
-                break;
+/// The message for what can't be done with an item in an archive.
+pub fn not_available() -> String {
+    t!("io.not_in_archive").into_owned()
+}
+
+/// Stands where the archive code isn't plugged in: every place says it isn't available.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct NoArchives;
+
+impl NoArchives {
+    fn unsupported() -> io::Error {
+        io::Error::new(io::ErrorKind::Unsupported, not_available())
+    }
+}
+
+impl ArchiveFs for NoArchives {
+    fn list(&self, _: &ArchivePath) -> io::Result<DirIter> {
+        Err(Self::unsupported())
+    }
+    fn stat(&self, _: &ArchivePath) -> io::Result<Entry> {
+        Err(Self::unsupported())
+    }
+    fn read(&self, _: &ArchivePath, _: u64) -> io::Result<Vec<u8>> {
+        Err(Self::unsupported())
+    }
+    fn read_head(&self, _: &ArchivePath, _: u64) -> io::Result<Vec<u8>> {
+        Err(Self::unsupported())
+    }
+    fn open(&self, _: &ArchivePath) -> io::Result<Box<dyn ReadSeek>> {
+        Err(Self::unsupported())
+    }
+}
+
+/// Archives in memory, for tests.
+#[cfg(any(test, feature = "test-support"))]
+pub mod fake {
+    use std::collections::HashMap;
+    use std::path::PathBuf;
+    use std::sync::Arc;
+
+    use parking_lot::Mutex;
+
+    use super::{ArchiveFs, ArchivePath, DirIter, Entry, FolderFacts, ItemFacts, ReadSeek, io};
+    use crate::archive::{ArchiveKind, LeftOut, Unchangeable};
+    use crate::fake::FakeFs;
+    use crate::fs::Fs as _;
+    use crate::{EntryKind, archive_path};
+
+    /// Places in archives kept in a [`FakeFs`] of their own, under their canonical paths: fill it,
+    /// make it hang or fail through [`Self::files`].
+    #[derive(Default)]
+    pub struct FakeArchives {
+        files: Arc<FakeFs>,
+        facts: Mutex<HashMap<PathBuf, FolderFacts>>,
+    }
+
+    impl FolderFacts {
+        /// Facts of a whole `kind` archive with nothing said of its items yet, for tests.
+        pub fn empty(kind: ArchiveKind) -> Self {
+            Self {
+                kind,
+                complete: true,
+                left_out: LeftOut::default(),
+                fixed: (kind != ArchiveKind::Zip).then_some(Unchangeable::Format),
+                folder: ItemFacts::default(),
+                items: HashMap::new(),
             }
         }
-    }
-    Ok(())
-}
 
-fn extract_7z_selection(
-    archive: &Path,
-    targets: &HashMap<String, PathBuf>,
-    decode_legacy: &dyn Fn(&[u8]) -> String,
-    cancel: &AtomicBool,
-    on_bytes: &mut dyn FnMut(u64),
-    replace_existing: bool,
-) -> io::Result<()> {
-    use sevenz_rust2::{Archive, ArchiveReader, EntryDecision, Password};
-    let mut file = BufReader::new(File::open(archive)?);
-    let header = Archive::read(&mut file, &Password::empty())
-        .map_err(|e| io::Error::other(e.to_string()))?;
-    let mut reader = ArchiveReader::from_archive(header, &mut file, Password::empty());
-    let mut extracted: HashSet<String> = HashSet::with_capacity(targets.len());
-    let mut io_err: Option<io::Error> = None;
-    let res = reader.for_each_entries_with_decision(|entry, data| {
-        if cancel.load(Ordering::Relaxed) {
-            io_err = Some(io::Error::new(io::ErrorKind::Interrupted, "cancelled"));
-            return Ok(EntryDecision::Stop);
+        /// These facts with `facts` of the item `name`.
+        #[must_use]
+        pub fn with(mut self, name: &str, facts: ItemFacts) -> Self {
+            self.items.insert(Arc::from(name), facts);
+            self
         }
-        if entry.is_directory || entry.is_anti_item {
-            return Ok(EntryDecision::Continue);
+    }
+
+    impl FakeArchives {
+        /// No archives.
+        pub fn new() -> Arc<Self> {
+            Arc::default()
         }
-        let norm = normalized_entry_name(entry.name.as_bytes(), decode_legacy);
-        if let Some(dst) = targets.get(&norm) {
-            if let Err(e) = copy_stream_to_file(data, dst, cancel, on_bytes, replace_existing) {
-                io_err = Some(e);
-                return Ok(EntryDecision::Stop);
+
+        /// The file system the places are in.
+        pub fn files(&self) -> &FakeFs {
+            &self.files
+        }
+
+        /// Adds `entries` to the folder `place` (a canonical path) and makes the folders above
+        /// it. Panics when `place` isn't in an archive.
+        pub fn insert(&self, place: &str, entries: Vec<Entry>) {
+            let path = std::path::Path::new(place);
+            assert!(archive_path::in_archive(path), "{place} is in no archive");
+            self.files.insert_dir(path, entries);
+        }
+
+        /// What [`ArchiveFs::facts`] answers for the folder `place`; `NotFound` without.
+        pub fn set_facts(&self, place: &str, facts: FolderFacts) {
+            self.facts.lock().insert(PathBuf::from(place), facts);
+        }
+    }
+
+    impl ArchiveFs for FakeArchives {
+        fn list(&self, folder: &ArchivePath) -> io::Result<DirIter> {
+            self.files.read_dir(&folder.to_path())
+        }
+        fn stat(&self, item: &ArchivePath) -> io::Result<Entry> {
+            if item.is_root() {
+                drop(self.files.read_dir(&item.to_path())?);
+                return Ok(Entry::new(item.name(), EntryKind::Dir, 0, None, 0));
             }
-            extracted.insert(norm);
-            if extracted.len() == targets.len() {
-                return Ok(EntryDecision::Stop);
-            }
+            self.files.stat(&item.to_path())
         }
-        Ok(EntryDecision::Continue)
-    });
-    if let Some(err) = io_err {
-        return Err(err);
-    }
-    res.map_err(|e| io::Error::other(e.to_string()))
-}
-
-struct TempFileGuard(Option<PathBuf>);
-
-impl Drop for TempFileGuard {
-    fn drop(&mut self) {
-        if let Some(path) = self.0.take() {
-            let _ = fs::remove_file(path);
+        fn read(&self, file: &ArchivePath, max_len: u64) -> io::Result<Vec<u8>> {
+            self.files.read(&file.to_path(), max_len)
+        }
+        fn read_head(&self, file: &ArchivePath, len: u64) -> io::Result<Vec<u8>> {
+            self.files.read_head(&file.to_path(), len)
+        }
+        fn open(&self, file: &ArchivePath) -> io::Result<Box<dyn ReadSeek>> {
+            self.files.open(&file.to_path())
+        }
+        fn facts(&self, folder: &ArchivePath) -> io::Result<FolderFacts> {
+            let facts = self.facts.lock().get(&folder.to_path()).cloned();
+            facts.ok_or_else(|| io::ErrorKind::NotFound.into())
         }
     }
-}
-
-/// Streams `src` into a uniquely named sibling temp file (`create_new`, never following symlinks),
-/// enforces [`MAX_EXTRACT_FILE_BYTES`], and atomically moves it to `dst`.
-fn copy_stream_to_file(
-    src: &mut dyn Read,
-    dst: &Path,
-    cancel: &AtomicBool,
-    on_bytes: &mut dyn FnMut(u64),
-    replace_existing: bool,
-) -> io::Result<()> {
-    use std::io::Write;
-    if let Ok(meta) = fs::symlink_metadata(dst)
-        && meta.file_type().is_symlink()
-    {
-        return Err(io::Error::new(
-            io::ErrorKind::PermissionDenied,
-            format!("refusing to overwrite symlink: {}", dst.display()),
-        ));
-    }
-    let seq = STAGE_TMP_SEQ.fetch_add(1, Ordering::Relaxed);
-    let tmp = dst.with_file_name(format!(
-        ".{}.tmp-{}-{seq}",
-        dst.file_name().unwrap_or_default().to_string_lossy(),
-        std::process::id()
-    ));
-    let file = OpenOptions::new().write(true).create_new(true).open(&tmp)?;
-    let mut guard = TempFileGuard(Some(tmp.clone()));
-    let mut out = io::BufWriter::new(file);
-    let mut buf = vec![0u8; 64 * 1024];
-    let mut written = 0u64;
-    loop {
-        if cancel.load(Ordering::Relaxed) {
-            return Err(io::Error::new(io::ErrorKind::Interrupted, "cancelled"));
-        }
-        let n = src.read(&mut buf)?;
-        if n == 0 {
-            break;
-        }
-        written = written.saturating_add(n as u64);
-        if written > MAX_EXTRACT_FILE_BYTES {
-            return Err(io::Error::new(
-                io::ErrorKind::FileTooLarge,
-                "archive entry exceeds maximum extract size",
-            ));
-        }
-        out.write_all(&buf[..n])?;
-        on_bytes(n as u64);
-    }
-    out.flush()?;
-    drop(out);
-
-    match fs::rename(&tmp, dst) {
-        Ok(()) => {
-            guard.0 = None;
-            Ok(())
-        }
-        Err(err) => {
-            if !replace_existing {
-                if fs::symlink_metadata(dst).is_ok_and(|m| m.file_type().is_file()) {
-                    return Ok(());
-                }
-                return Err(err);
-            }
-            if let Ok(meta) = fs::symlink_metadata(dst) {
-                if meta.file_type().is_symlink() {
-                    return Err(io::Error::new(
-                        io::ErrorKind::PermissionDenied,
-                        format!("refusing to overwrite symlink: {}", dst.display()),
-                    ));
-                }
-                if meta.file_type().is_file() {
-                    fs::remove_file(dst)?;
-                    fs::rename(&tmp, dst)?;
-                    guard.0 = None;
-                    return Ok(());
-                }
-            }
-            Err(err)
-        }
-    }
-}
-
-fn fnv1a_64(bytes: &[u8]) -> u64 {
-    let mut hash = 0xcbf2_9ce4_8422_2325u64;
-    for &b in bytes {
-        hash ^= u64::from(b);
-        hash = hash.wrapping_mul(0x0100_0000_01b3);
-    }
-    hash
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use crate::fake::FakeFs;
-    use std::io::Write;
+    use std::io::Write as _;
+    use std::sync::atomic::AtomicBool;
+    use std::time::Duration;
 
-    fn sample_zip(path: &Path) {
-        let file = File::create(path).unwrap();
-        let mut zip = zip::ZipWriter::new(file);
-        let opts = zip::write::SimpleFileOptions::default();
-        zip.start_file("readme.txt", opts).unwrap();
-        zip.write_all(b"hello archive").unwrap();
-        zip.start_file("src/ui/app.rs", opts).unwrap();
-        zip.write_all(b"fn main() {}").unwrap();
-        zip.finish().unwrap();
-    }
+    use super::*;
+    use crate::archive::{TreeOptions, read_tree};
 
     #[test]
-    fn lists_stats_reads_and_extracts_zip_entries() {
+    fn the_ratio_is_what_compressing_saves() {
+        let facts = |size, packed| ItemFacts {
+            size,
+            packed,
+            ..ItemFacts::default()
+        };
+        assert_eq!(facts(200, Some(50)).saved_percent(), Some(75));
+        assert_eq!(facts(200, Some(200)).saved_percent(), Some(0));
+        // Stored with a header of its own it can be bigger than it was.
+        assert_eq!(facts(10, Some(22)).saved_percent(), Some(0));
+        assert_eq!(facts(0, Some(0)).saved_percent(), None);
+        assert_eq!(facts(200, None).saved_percent(), None);
+        assert_eq!(facts(u64::MAX, Some(0)).saved_percent(), Some(100));
+    }
+
+    /// A folder's size and counts are those of everything below it, and the archive's those of
+    /// all of it.
+    #[test]
+    fn a_folder_has_the_size_of_what_is_in_it() {
         let dir = tempfile::tempdir().unwrap();
-        let zip_path = dir.path().join("sample.zip");
-        sample_zip(&zip_path);
-        let afs = ArchiveFs::new(
-            FakeFs::new(),
-            Arc::new(|b| String::from_utf8_lossy(b).into_owned()),
-            dir.path().join("cache"),
-        );
-
-        let root = ArchivePath::root(&zip_path).to_path();
-        let mut names: Vec<(String, bool)> = afs
-            .read_dir(&root)
-            .unwrap()
-            .map(|r| {
-                let e = r.unwrap();
-                (e.name.to_string(), e.is_dir_like())
-            })
-            .collect();
-        names.sort();
-        assert_eq!(
-            names,
-            vec![("readme.txt".into(), false), ("src".into(), true)]
-        );
-
-        let nested_dir = ArchivePath::new(&zip_path, "src/ui").to_path();
-        let nested_entries: Vec<String> = afs
-            .read_dir(&nested_dir)
-            .unwrap()
-            .map(|r| r.unwrap().name.to_string())
-            .collect();
-        assert_eq!(nested_entries, vec!["app.rs"]);
-
-        let file_path = ArchivePath::new(&zip_path, "src/ui/app.rs").to_path();
-        let stat = afs.stat(&file_path).unwrap();
-        assert_eq!(stat.size, 12);
-        assert_eq!(afs.read(&file_path, 1024).unwrap(), b"fn main() {}");
-
-        let out_dir = dir.path().join("out");
-        fs::create_dir_all(&out_dir).unwrap();
-        let cancel = AtomicBool::new(false);
-        let mut total_bytes = 0u64;
-        let created = afs
-            .extract_selection(&zip_path, &["src/ui".into()], &out_dir, &cancel, &mut |n| {
-                total_bytes += n;
-            })
-            .unwrap();
-        assert_eq!(created, vec![out_dir.join("ui")]);
-        assert_eq!(
-            fs::read_to_string(out_dir.join("ui").join("app.rs")).unwrap(),
-            "fn main() {}"
-        );
-        assert_eq!(total_bytes, 12);
+        let path = dir.path().join("a.zip");
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+        let stored = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Stored);
+        for (name, len) in [("photos/x.txt", 30), ("photos/deep/y.txt", 12), ("z", 5)] {
+            zip.start_file(name, stored).unwrap();
+            zip.write_all(&vec![b'a'; len]).unwrap();
+        }
+        zip.finish().unwrap();
+        let opts = TreeOptions {
+            cancel: &AtomicBool::new(false),
+            progress: &|_| {},
+            partial: &|_| {},
+            partial_every: Duration::from_secs(60),
+            decode_legacy: &|bytes| String::from_utf8_lossy(bytes).into_owned(),
+            local_time: &|_| None,
+            password: None,
+        };
+        let tree = read_tree(&path, ArchiveKind::Zip, &opts).unwrap();
+        let facts = FolderFacts::of(&tree, NodeId::ROOT);
+        assert!(facts.complete && facts.fixed.is_none());
+        let photos = facts.items["photos"];
+        assert_eq!((photos.files, photos.dirs, photos.size), (2, 1, 42));
+        assert_eq!(photos.packed, Some(42));
+        let z = facts.items["z"];
+        assert_eq!((z.files, z.size, z.method), (0, 5, Some(0)));
+        let all = facts.folder;
+        assert_eq!((all.files, all.dirs, all.size), (3, 2, 47));
+        assert_eq!(all.packed, Some(47));
+        assert!(!all.encrypted);
     }
 }

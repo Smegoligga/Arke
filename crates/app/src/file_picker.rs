@@ -1060,7 +1060,7 @@ pub(crate) fn picked(
         accept(ws, window, cx);
         return;
     }
-    if paths.iter().any(|p| arke_core::remote::is_remote(p)) {
+    if paths.iter().any(|p| arke_core::site::off_disk(p)) {
         set_error(&session, t!("picker.choose_folder_first"), cx);
         return;
     }
@@ -1131,10 +1131,7 @@ fn resolve_accept_query(
     q: &AcceptQuery,
     shortcut: &dyn Fn(&Path) -> Option<(PathBuf, bool)>,
 ) -> AcceptOutcome {
-    let local_dir = q
-        .dir
-        .as_deref()
-        .filter(|p| !arke_core::remote::is_remote(p));
+    let local_dir = q.dir.as_deref().filter(|p| !arke_core::site::off_disk(p));
     if q.mode != Mode::Folder
         && let Some(link) = typed_shortcut(local_dir, &q.trimmed)
         && link.is_file()
@@ -1151,9 +1148,9 @@ fn resolve_accept_query(
 
 fn resolve_accept_folder(q: &AcceptQuery, local_dir: Option<&Path>) -> AcceptOutcome {
     let chosen = match q.sel.as_slice() {
-        [(path, true)] if !arke_core::remote::is_remote(path) => Some(path.clone()),
+        [(path, true)] if !arke_core::site::off_disk(path) => Some(path.clone()),
         _ => resolve_target(local_dir, &q.trimmed)
-            .filter(|p| !q.trimmed.is_empty() && !arke_core::remote::is_remote(p) && p.is_dir())
+            .filter(|p| !q.trimmed.is_empty() && !arke_core::site::off_disk(p) && p.is_dir())
             .or_else(|| local_dir.map(Path::to_path_buf)),
     };
     match chosen {
@@ -1167,7 +1164,7 @@ fn resolve_accept_folder(q: &AcceptQuery, local_dir: Option<&Path>) -> AcceptOut
 
 fn resolve_accept_open(q: &AcceptQuery, local_dir: Option<&Path>) -> AcceptOutcome {
     if let Some(folder) = folder_choice(q.takes_folders, &q.sel, &q.trimmed, local_dir)
-        && !arke_core::remote::is_remote(&folder)
+        && !arke_core::site::off_disk(&folder)
     {
         return AcceptOutcome::Finish {
             paths: vec![folder],
@@ -1177,7 +1174,7 @@ fn resolve_accept_open(q: &AcceptQuery, local_dir: Option<&Path>) -> AcceptOutco
     let selected_files: Vec<PathBuf> = q
         .sel
         .iter()
-        .filter(|(p, is_dir)| !*is_dir && !arke_core::remote::is_remote(p))
+        .filter(|(p, is_dir)| !*is_dir && !arke_core::site::off_disk(p))
         .map(|(path, _)| path.clone())
         .collect();
     if !selected_files.is_empty() && q.trimmed == names_text(&selected_files) {
@@ -1201,7 +1198,7 @@ fn resolve_accept_open(q: &AcceptQuery, local_dir: Option<&Path>) -> AcceptOutco
     let targets: Vec<PathBuf> = names
         .iter()
         .filter_map(|name| resolve_target(local_dir, name))
-        .filter(|p| !arke_core::remote::is_remote(p))
+        .filter(|p| !arke_core::site::off_disk(p))
         .collect();
     if targets.is_empty() && local_dir.is_none() {
         return AcceptOutcome::Error(AcceptError::ChooseFolderFirst);
@@ -1230,7 +1227,7 @@ fn resolve_accept_save(q: &AcceptQuery, local_dir: Option<&Path>) -> AcceptOutco
         return AcceptOutcome::Noop;
     }
     let Some(mut target) =
-        resolve_target(local_dir, &q.trimmed).filter(|p| !arke_core::remote::is_remote(p))
+        resolve_target(local_dir, &q.trimmed).filter(|p| !arke_core::site::off_disk(p))
     else {
         return AcceptOutcome::Error(AcceptError::ChooseFolderFirst);
     };

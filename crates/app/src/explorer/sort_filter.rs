@@ -8,36 +8,107 @@ use std::sync::Arc;
 use arke_core::filter::filter_by_query;
 use arke_core::index_query::{Clock, Query};
 use arke_core::service::resort;
-use arke_core::{Entry, GroupKey, SortColumn, SortSpec};
+use arke_core::{Entry, Gen, GroupKey, SortColumn, SortSpec};
 use gpui::{Context, Entity, Focusable, ScrollStrategy, Window};
 
-use super::filters::{FilterKey, Filtered};
+use super::filters::Filtered;
 use super::{
     Explorer, FocusComputerSearch, FocusFilter, FocusSearch, INLINE_FILTER_MAX, SelectNext,
     ToggleSearchMode, ViewMode, groups, scope,
 };
 use crate::settings::SettingsStore;
+use crate::shell::Shell;
 use crate::text_input::{InputEvent, TextInput};
 
 /// When only folder sizes changed and the list is this small, resort inline (about 10k comparisons,
 /// well under 1 ms).
 const INLINE_SORT_MAX: usize = 1_000;
 
-/// What a sort needs besides the entries: folder sizes (by name) for a size sort, and pictures'
-/// pixel counts (by name) for a Dimensions sort.
+/// What a sort needs besides the entries: folder sizes (by name) for a size sort, pictures' pixel
+/// counts (by name) for a Dimensions sort and lengths in milliseconds (by name) for a Length sort.
 #[derive(Default)]
 struct SortExtras {
     dir_sizes: Option<Arc<std::collections::HashMap<Arc<str>, u64>>>,
     pixels: Option<std::collections::HashMap<Arc<str>, u64>>,
+    lengths: Option<std::collections::HashMap<Arc<str>, u64>>,
 }
 
+/// The versions of what a sort used: folder sizes, system type names, picture sizes, lengths
+/// (`None` where unused).
+type SortRevs = (Option<u64>, Option<u32>, Option<u64>, Option<u64>);
+
 /// Returns a sorted copy. When sorting by size, `extras` supplies folder sizes; by Dimensions,
-/// pixel counts.
+/// pixel counts; by Length, lengths.
 fn sort_entries(entries: &[Entry], spec: SortSpec, extras: &SortExtras) -> Vec<Entry> {
-    if extras.dir_sizes.is_none() && extras.pixels.is_none() {
+    if extras.dir_sizes.is_none() && extras.pixels.is_none() && extras.lengths.is_none() {
         return resort(entries, spec);
     }
-    spec.sorted_with_extras(entries, extras.dir_sizes.as_deref(), extras.pixels.as_ref())
+    spec.sorted_with_extras(
+        entries,
+        extras.dir_sizes.as_deref(),
+        extras.pixels.as_ref(),
+        extras.lengths.as_ref(),
+    )
+}
+
+/// [`Explorer::list_sort`] for a list sorted by `sort` and grouped by `grouping` in `view_mode`.
+pub(super) fn grouped_sort(
+    sort: SortSpec,
+    view_mode: ViewMode,
+    grouping: groups::Grouping,
+    shell: &dyn Shell,
+) -> SortSpec {
+    // The photo wall has no sections: its timeline runs over the list instead (#289). Nor
+    // does the List view, whose columns run through the list's order (#364).
+    if !grouping.on
+        || matches!(
+            view_mode,
+            ViewMode::Columns | ViewMode::Photos | ViewMode::List
+        )
+    {
+        return sort;
+    }
+    sectioned_sort(sort, grouping, groups::day_buckets(shell))
+}
+
+/// `sort` with the sections `grouping` asks for, dates counted from `days`.
+pub(super) fn sectioned_sort(
+    sort: SortSpec,
+    grouping: groups::Grouping,
+    days: groups::Today,
+) -> SortSpec {
+    let mut spec = sort;
+    if grouping.folders_own {
+        spec.mixed = false;
+    }
+    if let Some(column) = grouping.by.filter(|c| *c != sort.column) {
+        spec.group = Some(GroupKey {
+            column,
+            ascending: column.starts_ascending(),
+            folders_own: grouping.folders_own,
+            days,
+        });
+        return spec;
+    }
+    // By name, the sort's own column: the letter groups still lead, then the names within
+    // each. A Chinese name files under its pinyin initial (#1403), which the name order
+    // (Windows' sort keys) doesn't put beside the Latin names of that letter.
+    if sort.column == SortColumn::Name {
+        spec.group = Some(GroupKey {
+            column: SortColumn::Name,
+            ascending: sort.ascending,
+            folders_own: grouping.folders_own,
+            days,
+        });
+        return spec;
+    }
+    if !grouping.folders_own {
+        spec.sections = Some(days);
+        if spec.date_sections().is_none() {
+            spec.sections = None;
+        }
+    }
+    spec
 }
 
 impl Explorer {
@@ -49,60 +120,23 @@ impl Explorer {
 
     /// The order the list is kept in: the chosen sort, plus what grouping needs of it. Grouped by
     /// the sort's own date column with folders kept apart, the date sections, so folders go into
-    /// their date's section (#286); grouped by another column, the groups (#402). Folders as a
+    /// their date's section (#286); grouped by name or another column, the groups (#402), by name
+    /// with the folders in those of their letters (#1814). Folders as a
     /// group of their own keep them apart from files (#995). Not grouped, the sort as it is.
     pub(crate) fn list_sort(&self) -> SortSpec {
-        let grouping = self.group_choice();
-        // The photo wall has no sections: its timeline runs over the list instead (#289). Nor
-        // does the List view, whose columns run through the list's order (#364).
-        if !grouping.on
-            || matches!(
-                self.view_mode,
-                ViewMode::Columns | ViewMode::Photos | ViewMode::List
-            )
-        {
-            return self.sort;
-        }
-        let mut spec = self.sort;
-        if grouping.folders_own {
-            spec.mixed = false;
-        }
-        let days = groups::day_buckets(self.services.shell.as_ref());
-        if let Some(column) = grouping.by.filter(|c| *c != self.sort.column) {
-            spec.group = Some(GroupKey {
-                column,
-                ascending: column.starts_ascending(),
-                folders_own: grouping.folders_own,
-                days,
-            });
-            return spec;
-        }
-        // By name, the sort's own column: the letter groups still lead, then the names within
-        // each. A Chinese name files under its pinyin initial (#1403), which the name order
-        // (Windows' sort keys) doesn't put beside the Latin names of that letter.
-        if self.sort.column == arke_core::SortColumn::Name {
-            spec.group = Some(GroupKey {
-                column: arke_core::SortColumn::Name,
-                ascending: self.sort.ascending,
-                folders_own: grouping.folders_own,
-                days,
-            });
-            return spec;
-        }
-        if !grouping.folders_own {
-            spec.sections = Some(days);
-            if spec.date_sections().is_none() {
-                spec.sections = None;
-            }
-        }
-        spec
+        grouped_sort(
+            self.sort,
+            self.view_mode,
+            self.group_choice(),
+            self.services.shell.as_ref(),
+        )
     }
 
     /// Shows the list in `sort` without recording it anywhere (defaults, remembered views).
     pub(super) fn apply_sort(&mut self, sort: SortSpec, cx: &mut Context<Self>) {
         self.sort = sort;
         self.tree_resort();
-        self.parent_resort();
+        self.levels_resort();
         self.ensure_sorted(cx);
         cx.notify();
     }
@@ -120,11 +154,12 @@ impl Explorer {
             .uses(SortColumn::Size)
             .then(|| self.folder_sizes.revision())
             .flatten();
-        let have = self
-            .resort
-            .sizes
-            .filter(|o| (o.0, o.1) == (model.generation, model.version))
-            .map(|o| o.2);
+        // What this listing was last sorted by, if it was.
+        let sorted_by = |seen: Option<(Gen, u64, u64)>| {
+            seen.filter(|o| (o.0, o.1) == (model.generation, model.version))
+                .map(|o| o.2)
+        };
+        let have = sorted_by(self.resort.sizes);
         let want_type = self
             .sort
             .uses(SortColumn::Type)
@@ -134,16 +169,16 @@ impl Explorer {
         let want_pixels = self
             .sort
             .uses(SortColumn::Dimensions)
-            .then(|| {
-                self.dimensions
-                    .sort_revision(model.generation, model.version)
-            })
+            .then(|| self.reads.sort_revision(model.generation, model.version))
             .flatten();
-        let have_pixels = self
-            .resort
-            .pixels
-            .filter(|o| (o.0, o.1) == (model.generation, model.version))
-            .map(|o| o.2);
+        let have_pixels = sorted_by(self.resort.pixels);
+        // The same for the lengths of the Length column (`explorer/length.rs`).
+        let want_lengths = self
+            .sort
+            .uses(SortColumn::Length)
+            .then(|| self.reads.sort_revision(model.generation, model.version))
+            .flatten();
+        let have_lengths = sorted_by(self.resort.lengths);
         let list_sort = self.list_sort();
         let key = (
             model.generation,
@@ -152,13 +187,15 @@ impl Explorer {
             want,
             want_type,
             want_pixels,
+            want_lengths,
         );
-        // Column and direction already match; only folder sizes (or type names, or picture sizes)
-        // are out of date.
+        // Column and direction already match; only folder sizes (or type names, or picture sizes,
+        // or lengths) are out of date.
         let only_sizes = model.sorted_by == list_sort;
         if (only_sizes
             && have == want
             && have_pixels == want_pixels
+            && have_lengths == want_lengths
             && self.resort.type_names == want_type)
             || self.resort.inflight == Some(key)
         {
@@ -184,9 +221,10 @@ impl Explorer {
         let spec = list_sort;
         let extras = SortExtras {
             dir_sizes: want.map(|_| self.folder_sizes.snapshot()),
-            pixels: want_pixels.map(|_| self.dimensions.pixel_counts()),
+            pixels: want_pixels.map(|_| self.reads.pixel_counts()),
+            lengths: want_lengths.map(|_| self.reads.millis()),
         };
-        let revs = (want, want_type, want_pixels);
+        let revs = (want, want_type, want_pixels, want_lengths);
         let (generation, version) = (model.generation, model.version);
         if only_sizes && model.entries.len() <= INLINE_SORT_MAX {
             // Small lists sort inline (under 1 ms) so a refresh doesn't briefly show name order.
@@ -222,12 +260,12 @@ impl Explorer {
     }
 
     /// Swaps in the sorted list. `revs` are the versions of what the sort used: folder sizes, system
-    /// type names and picture sizes (`None` if unused).
+    /// type names, picture sizes and lengths (`None` if unused).
     fn apply_sorted(
         &mut self,
         sorted: Vec<Entry>,
         spec: SortSpec,
-        (sizes_rev, type_rev, pixels_rev): (Option<u64>, Option<u32>, Option<u64>),
+        (sizes_rev, type_rev, pixels_rev, lengths_rev): SortRevs,
         cx: &mut Context<Self>,
     ) {
         let Some(model) = self.model.as_mut() else {
@@ -239,7 +277,11 @@ impl Explorer {
         self.resort.pixels = pixels_rev.map(|rev| (model.generation, model.version, rev));
         if pixels_rev.is_some() {
             // Same pictures, a new version of the listing: their sizes are all still known.
-            self.dimensions.ordered(model.generation, model.version);
+            self.reads.ordered(model.generation, model.version);
+        }
+        self.resort.lengths = lengths_rev.map(|rev| (model.generation, model.version, rev));
+        if lengths_rev.is_some() {
+            self.reads.ordered(model.generation, model.version);
         }
         self.ensure_filtered(cx);
         self.resolve_cursor();
@@ -279,13 +321,7 @@ impl Explorer {
     /// The displayed list: filter results when there's a query, otherwise the whole folder.
     pub(crate) fn view(&self) -> Option<Arc<Vec<Entry>>> {
         let model = self.model.as_ref()?;
-        if self.is_filtering()
-            && let Some(f) = self
-                .filter
-                .result
-                .as_ref()
-                .filter(|f| f.key.0 == model.generation)
-        {
+        if let Some(f) = self.shown_filter() {
             // Keep the previous result while the filter recomputes so the full list doesn't flash
             // back.
             return Some(Arc::clone(&f.entries));
@@ -306,23 +342,6 @@ impl Explorer {
         !self.search.mode && (!self.query.trim().is_empty() || self.picker_filter.is_active())
     }
 
-    fn filter_key(&self, has_catalog: bool, cx: &gpui::App) -> Option<FilterKey> {
-        let model = self.model.as_ref()?;
-        let catalog_rev = if has_catalog {
-            crate::catalog_store::CatalogStore::try_global(cx).map_or(0, |s| s.read(cx).revision())
-        } else {
-            0
-        };
-        Some((
-            model.generation,
-            model.version,
-            model.sorted_by,
-            self.query.clone(),
-            self.picker_filter.clone(),
-            catalog_rev,
-        ))
-    }
-
     pub(super) fn ensure_filtered(&mut self, cx: &mut Context<Self>) {
         if !self.is_filtering() {
             self.filter.clear();
@@ -331,7 +350,7 @@ impl Explorer {
         let has_query = !self.query.trim().is_empty();
         let query = Query::parse(&self.query, crate::platform::sys::clock());
         let query_has_catalog = has_query && query.has_catalog_filters();
-        let Some(key) = self.filter_key(query_has_catalog, cx) else {
+        let (Some(model), Some(key)) = (&self.model, self.filter_key(query_has_catalog, cx)) else {
             return;
         };
         if self.filter.result.as_ref().is_some_and(|f| f.key == key)
@@ -339,13 +358,13 @@ impl Explorer {
         {
             return;
         }
-        let Some(model) = &self.model else { return };
         let entries = Arc::clone(&model.entries);
         if has_query && query.content_needle().is_some() {
             self.start_content_filter(key, entries, query, cx);
             return;
         }
         self.filter.content = None;
+        let similar = key.4;
         let picker_filter = self.picker_filter.clone();
         let dir = model.path.clone();
         let catalog = query_has_catalog
@@ -353,34 +372,41 @@ impl Explorer {
                 crate::catalog_store::CatalogStore::try_global(cx).map(|s| s.read(cx).snapshot())
             })
             .flatten();
-        let apply = move |entries: &[Entry]| -> Vec<Entry> {
-            let mut base: Vec<Entry> = if has_query {
-                filter_by_query(entries, &query).unwrap_or_default()
+        let apply = move |entries: &[Entry], query: &Query| -> arke_core::filter::NameHits {
+            let mut found = if has_query {
+                filter_by_query(entries, query, similar).unwrap_or_default()
             } else {
-                entries.to_vec()
+                arke_core::filter::NameHits {
+                    entries: entries.to_vec(),
+                    similar: 0,
+                }
             };
-            if let Some(cat) = &catalog {
+            if catalog.is_some() || picker_filter.is_active() {
+                let exact_len = found.entries.len().saturating_sub(found.similar);
                 let note_needle = query.note_needle().unwrap_or("");
-                base.retain(|entry| {
-                    let path = dir.join(&*entry.name);
-                    cat.matches_tag_filters(&path, &query.tags)
-                        && cat.matches_note_filter(&path, note_needle)
-                });
+                let mut kept = Vec::with_capacity(found.entries.len());
+                let mut kept_similar = 0;
+                for (idx, entry) in found.entries.into_iter().enumerate() {
+                    let ok = catalog.as_ref().is_none_or(|cat| {
+                        let path = dir.join(&*entry.name);
+                        cat.matches_tag_filters(&path, &query.tags)
+                            && cat.matches_note_filter(&path, note_needle)
+                    }) && (!picker_filter.is_active() || picker_filter.allows(&entry));
+                    if ok {
+                        if idx >= exact_len {
+                            kept_similar += 1;
+                        }
+                        kept.push(entry);
+                    }
+                }
+                found.entries = kept;
+                found.similar = kept_similar;
             }
-            if picker_filter.is_active() {
-                base.into_iter()
-                    .filter(|entry| picker_filter.allows(entry))
-                    .collect()
-            } else {
-                base
-            }
+            found
         };
         if entries.len() <= INLINE_FILTER_MAX {
-            let result = apply(&entries);
-            self.filter.result = Some(Filtered {
-                key,
-                entries: Arc::new(result),
-            });
+            let found = apply(&entries, &query);
+            self.filter.result = Some(Filtered::new(key, &query, found));
             self.filter.inflight = None;
             self.filter.task = None;
             self.drop_filtered_out();
@@ -388,18 +414,18 @@ impl Explorer {
         }
         self.filter.inflight = Some(key.clone());
         self.filter.task = Some(cx.spawn(async move |this, cx| {
-            let result = cx
+            let (query, found) = cx
                 .background_executor()
-                .spawn(async move { apply(&entries) })
+                .spawn(async move {
+                    let found = apply(&entries, &query);
+                    (query, found)
+                })
                 .await;
             let _ = this.update(cx, |this, cx| {
                 this.filter.inflight = None;
                 let current = this.filter_key(query_has_catalog, cx);
                 if this.is_filtering() && current.as_ref() == Some(&key) {
-                    this.filter.result = Some(Filtered {
-                        key,
-                        entries: Arc::new(result),
-                    });
+                    this.filter.result = Some(Filtered::new(key, &query, found));
                     this.drop_filtered_out();
                     this.resolve_cursor();
                     cx.notify();
@@ -449,7 +475,7 @@ impl Explorer {
                     return;
                 }
                 // On "Similar results": opens or closes them.
-                if self.search.mode && self.similar_focused() {
+                if self.similar_focused() {
                     self.toggle_similar(cx);
                     return;
                 }
@@ -503,6 +529,7 @@ impl Explorer {
         if self.search.mode {
             self.update_search(cx);
         } else {
+            self.similar.unfocus();
             self.ensure_filtered(cx);
             self.resolve_cursor();
             self.scroll_to_top();
@@ -531,7 +558,7 @@ impl Explorer {
     /// Input placeholders. They're set at creation, so reset them when the language or search mode
     /// changes.
     pub(super) fn refresh_placeholders(&mut self, locale: &str, cx: &mut Context<Self>) {
-        let filter = self.filter_placeholder(locale, false);
+        let filter = self.filter_placeholder(locale, false, cx);
         // The next frame fits it to the box's width again.
         self.reset_placeholder_fit();
         let path = t!("path.placeholder", locale = locale).to_string();
@@ -644,7 +671,7 @@ impl Explorer {
         cx: &mut Context<Self>,
     ) {
         window.focus(&self.list_focus, cx);
-        if self.search.mode && self.similar_focused() {
+        if self.similar_focused() {
             cx.notify();
             return;
         }

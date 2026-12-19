@@ -336,13 +336,14 @@ dependencies = [
 
 [[package]]
 name = "arke-app"
-version = "0.13.2"
+version = "0.14.0"
 dependencies = [
  "accesskit",
  "arke-catalog",
  "arke-core",
  "arke-dialog",
  "arke-indexd",
+ "arke-lang",
  "arke-notes",
  "arke-platform",
  "arke-remote",
@@ -383,7 +384,7 @@ dependencies = [
 
 [[package]]
 name = "arke-catalog"
-version = "0.13.2"
+version = "0.14.0"
 dependencies = [
  "arke-core",
  "blake3",
@@ -431,7 +432,7 @@ dependencies = [
 
 [[package]]
 name = "arke-design-preview"
-version = "0.13.2"
+version = "0.14.0"
 dependencies = [
  "arke-formats",
  "arke-platform",
@@ -449,7 +450,7 @@ dependencies = [
 
 [[package]]
 name = "arke-dialog"
-version = "0.13.2"
+version = "0.14.0"
 dependencies = [
  "embed-resource",
  "parking_lot",
@@ -474,7 +475,7 @@ dependencies = [
 
 [[package]]
 name = "arke-indexd"
-version = "0.13.2"
+version = "0.14.0"
 dependencies = [
  "arke-core",
  "env_logger",
@@ -488,6 +489,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "arke-lang"
+version = "0.0.0"
+
+[[package]]
 name = "arke-notes"
 version = "0.0.0"
 
@@ -496,6 +501,7 @@ name = "arke-platform"
 version = "0.0.0"
 dependencies = [
  "arke-core",
+ "arke-lang",
  "arke-remote",
  "crc32fast",
  "encoding_rs",
@@ -527,6 +533,7 @@ version = "0.0.0"
 dependencies = [
  "arke-core",
  "base64 0.22.1",
+ "encoding_rs",
  "flume",
  "jiff",
  "log",
@@ -9651,6 +9658,7 @@ name = "xtask"
 version = "0.0.0"
 dependencies = [
  "anyhow",
+ "arke-lang",
  "arke-notes",
  "base64 0.22.1",
  "minisign",
@@ -9999,7 +10007,6 @@ dependencies = [
  "typed-path",
  "windows-sys 0.61.2",
  "zeroize",
- "zopfli",
 ]
 
 [[package]]
@@ -10013,18 +10020,6 @@ name = "zmij"
 version = "1.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
-
-[[package]]
-name = "zopfli"
-version = "0.8.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "aaf7fc5d30c28483d93805c4a5e12b05bbb52407fa67c5f8bd552374cd01fb11"
-dependencies = [
- "bumpalo",
- "crc32fast",
- "log",
- "simd-adler32",
-]
 
 [[package]]
 name = "zune-core"

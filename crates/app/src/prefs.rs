@@ -29,6 +29,7 @@ static SHOW_DATE_TAKEN: AtomicBool = AtomicBool::new(false);
 static SHOW_DURATION: AtomicBool = AtomicBool::new(false);
 static SHOW_BITRATE: AtomicBool = AtomicBool::new(false);
 static SHOW_CLOUD_STATUS: AtomicBool = AtomicBool::new(false);
+static SHOW_LENGTH: AtomicBool = AtomicBool::new(false);
 static SINGLE_CLICK: AtomicBool = AtomicBool::new(false);
 static POINT_TO_SELECT: AtomicBool = AtomicBool::new(true);
 /// Dragged column widths (px, 0 = default), in [`Col`] order
@@ -89,13 +90,23 @@ pub(crate) enum Col {
     Bitrate,
     /// Cloud sync status ("Online-only", "Available locally", "Syncing").
     CloudStatus,
+    /// A video's or audio file's length ("3:07"), read from the file in the background.
+    Length,
     /// The folder a search hit is in. Only search results have it: it isn't toggled or moved,
     /// but it is sized like the others.
     Location,
+    /// The size a file has inside the zip shown, and what compressing it saves. Only zips have
+    /// them, as in File Explorer: after the others, and like Location sized but neither toggled
+    /// nor moved.
+    Packed,
+    Ratio,
 }
 
 impl Col {
-    pub(crate) const ALL: [Self; 14] = [
+    /// The columns only a zip has, after the others.
+    pub(crate) const OF_ZIP: [Self; 2] = [Self::Packed, Self::Ratio];
+
+    pub(crate) const ALL: [Self; 17] = [
         Self::Name,
         Self::Modified,
         Self::Created,
@@ -109,12 +120,15 @@ impl Col {
         Self::Duration,
         Self::Bitrate,
         Self::CloudStatus,
+        Self::Length,
         Self::Location,
+        Self::Packed,
+        Self::Ratio,
     ];
 
     /// The columns after Name in their default order. Size comes last, where it has always been;
     /// the newer ones sit between Type and Size.
-    pub(crate) const MOVABLE: [Self; 12] = [
+    pub(crate) const MOVABLE: [Self; 13] = [
         Self::Modified,
         Self::Created,
         Self::Type,
@@ -126,6 +140,7 @@ impl Col {
         Self::Duration,
         Self::Bitrate,
         Self::CloudStatus,
+        Self::Length,
         Self::Size,
     ];
 
@@ -149,7 +164,10 @@ impl Col {
             Self::Duration => "duration",
             Self::Bitrate => "bitrate",
             Self::CloudStatus => "cloud_status",
+            Self::Length => "length",
             Self::Location => "location",
+            Self::Packed => "packed",
+            Self::Ratio => "ratio",
         }
     }
 
@@ -174,13 +192,17 @@ impl Col {
             Self::Duration => t!("col.duration"),
             Self::Bitrate => t!("col.bitrate"),
             Self::CloudStatus => t!("col.cloud_status"),
+            // The preview's "Length" row names it already.
+            Self::Length => t!("preview.duration"),
             Self::Location => t!("col.location"),
+            Self::Packed => t!("col.packed"),
+            Self::Ratio => t!("col.ratio"),
         }
     }
 
     /// The sort order this column's header picks; `None` for Link target (its values are read in
-    /// the background, so there's nothing to sort the listing by yet). Dimensions sorts once every
-    /// picture's header has been read (`explorer/dimensions.rs`).
+    /// the background, so there's nothing to sort the listing by yet). Dimensions and Length sort
+    /// once every file's header has been read (`explorer/dimensions.rs`, `explorer/length.rs`).
     pub(crate) const fn sort_column(self) -> Option<arke_core::SortColumn> {
         use arke_core::SortColumn as S;
         Some(match self {
@@ -192,12 +214,15 @@ impl Col {
             Self::Extension => S::Extension,
             Self::Attributes => S::Attributes,
             Self::Dimensions => S::Dimensions,
+            Self::Length => S::Length,
             Self::LinkTarget
             | Self::DateTaken
             | Self::Duration
             | Self::Bitrate
             | Self::CloudStatus
-            | Self::Location => return None,
+            | Self::Location
+            | Self::Packed
+            | Self::Ratio => return None,
         })
     }
 
@@ -217,7 +242,8 @@ impl Col {
             Self::Duration => SHOW_DURATION.load(Ordering::Relaxed),
             Self::Bitrate => SHOW_BITRATE.load(Ordering::Relaxed),
             Self::CloudStatus => SHOW_CLOUD_STATUS.load(Ordering::Relaxed),
-            Self::Location => false,
+            Self::Length => SHOW_LENGTH.load(Ordering::Relaxed),
+            Self::Location | Self::Packed | Self::Ratio => false,
         }
     }
 
@@ -237,14 +263,15 @@ impl Col {
             Self::Duration => settings.show_duration,
             Self::Bitrate => settings.show_bitrate,
             Self::CloudStatus => settings.show_cloud_status,
-            Self::Location => false,
+            Self::Length => settings.show_length,
+            Self::Location | Self::Packed | Self::Ratio => false,
         }
     }
 
     /// The setting behind [`Self::shown`]; `None` for Name, which can't be hidden.
     pub(crate) const fn setting(self, settings: &mut Settings) -> Option<&mut bool> {
         Some(match self {
-            Self::Name | Self::Location => return None,
+            Self::Name | Self::Location | Self::Packed | Self::Ratio => return None,
             Self::Modified => &mut settings.show_modified,
             Self::Created => &mut settings.show_created,
             Self::Type => &mut settings.show_type,
@@ -257,6 +284,7 @@ impl Col {
             Self::Duration => &mut settings.show_duration,
             Self::Bitrate => &mut settings.show_bitrate,
             Self::CloudStatus => &mut settings.show_cloud_status,
+            Self::Length => &mut settings.show_length,
         })
     }
 
@@ -277,7 +305,10 @@ impl Col {
             Self::Dimensions => theme::col_dimensions(),
             Self::Duration => theme::scaled_px(88.),
             Self::Bitrate | Self::CloudStatus => theme::scaled_px(120.),
+            Self::Length => theme::col_length(),
             Self::Location => theme::col_location(),
+            Self::Packed => theme::col_packed(),
+            Self::Ratio => theme::col_ratio(),
         }
     }
 
@@ -316,18 +347,19 @@ impl FolderColumns {
         }
     }
 
-    /// Whether `col` is switched on. Name always is; Location only exists in search results.
+    /// Whether `col` is switched on. Name always is; Location only exists in search results, and
+    /// a zip's columns only in one.
     pub(crate) const fn shown(&self, col: Col) -> bool {
         match col {
             Col::Name => true,
-            Col::Location => false,
+            Col::Location | Col::Packed | Col::Ratio => false,
             _ => self.shown[col as usize],
         }
     }
 
-    /// Switches `col` on or off (Name and Location stay as they are).
+    /// Switches `col` on or off (those that aren't toggled stay as they are).
     pub(crate) const fn set_shown(&mut self, col: Col, on: bool) {
-        if !matches!(col, Col::Name | Col::Location) {
+        if !matches!(col, Col::Name | Col::Location | Col::Packed | Col::Ratio) {
             self.shown[col as usize] = on;
         }
     }
@@ -670,6 +702,7 @@ pub(crate) fn apply(settings: &Settings, cx: &mut App) {
         (&SHOW_DURATION, settings.show_duration),
         (&SHOW_BITRATE, settings.show_bitrate),
         (&SHOW_CLOUD_STATUS, settings.show_cloud_status),
+        (&SHOW_LENGTH, settings.show_length),
     ] {
         changed |= slot.swap(value, Ordering::Relaxed) != value;
     }
@@ -807,6 +840,7 @@ mod tests {
                 Col::Duration,
                 Col::Bitrate,
                 Col::CloudStatus,
+                Col::Length,
                 Col::Modified,
                 Col::Created,
             ]

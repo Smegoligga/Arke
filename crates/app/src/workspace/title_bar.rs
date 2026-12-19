@@ -273,7 +273,7 @@ impl Workspace {
     }
 
     /// [`Self::window_lead`] for a view of the window other than the workspace (Settings).
-    pub(super) fn window_lead_of(ws: gpui::WeakEntity<Self>, cx: &App) -> AnyElement {
+    pub(super) fn window_lead_of(ws: gpui::WeakEntity<Self>, cx: &gpui::App) -> AnyElement {
         div()
             .debug_selector(|| "window-lead".to_owned())
             .flex()
@@ -289,7 +289,9 @@ impl Workspace {
     fn title_new_tab(cx: &mut Context<Self>) -> AnyElement {
         crate::components::IconButton::new("strip-new-tab", Icon::Plus, t!("sidebar.new_tab"))
             .into_div()
-            .aria_keyshortcuts("Ctrl+T")
+            .when_some(crate::commands::key_now("go_to_folder", cx), |d, key| {
+                d.aria_keyshortcuts(key)
+            })
             .tooltip_below(t!("sidebar.new_tab").into_owned())
             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                 this.open_palette(&OpenPalette, window, cx);

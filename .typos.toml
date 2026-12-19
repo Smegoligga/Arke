@@ -4,7 +4,7 @@
 [default]
 # Translations in the locale files are other languages, not English typos (the English lines are
 # still checked).
-extend-ignore-re = ["(?m)^  (ja|de|es|pt-BR|ru|fr|ko|th): .*$"]
+extend-ignore-re = ["(?m)^  (ja|de|es|pt-BR|ru|fr|ko|th|vi|it|pl|uk): .*$"]
 
 [default.extend-words]
 # Windows shell API: FOF_* flags of SHFILEOPSTRUCT, and the `fo` variable holding one
@@ -26,6 +26,8 @@ HSA = "HSA"
 repor = "repor"
 # "png" typed one key at a time in a search test
 pn = "pn"
+# "show" with a letter left out, in a fuzzy filter test
+shw = "shw"
 # EPUB's Open Packaging Format file (content.opf) and the variable holding it
 opf = "opf"
 OPF = "OPF"

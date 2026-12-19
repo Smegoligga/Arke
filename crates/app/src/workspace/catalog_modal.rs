@@ -156,7 +156,7 @@ impl Workspace {
             .active_view()
             .read(cx)
             .display_path()
-            .filter(|p| !arke_core::remote::is_remote(p))
+            .filter(|p| !arke_core::site::off_disk(p))
             .map(std::path::Path::to_path_buf);
         self.pages.catalog_modal = Some(CatalogModal {
             kind: CatalogModalKind::NewSmartFolder {
