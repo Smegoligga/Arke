@@ -1,90 +1,226 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
   <defs>
-    <!-- Shapes, reused for fills, clips and highlights -->
-    <path id="folderShape"
-      d="M30 51 H82 Q88 51 92 56 L100 67 H172 Q186 67 186 81 V184 Q186 198 172 198 H30 Q16 198 16 184 V65 Q16 51 30 51 Z"/>
-    <!-- Wing kept within the folder's width so the folder can fill most of the canvas; its tips
-         brought 10% lower (about the folder's bottom right corner, so its side stays on the
-         folder's edge), so the drawing can sit higher on the canvas (#1012) -->
-    <path id="wingShape" transform="translate(186 198) scale(1 0.9) translate(-186 -198)"
-      d="M74 198
-         C106 127.4 143.3 86.1 181.3 69.5
-         C193.6 60.2 200.6 46.8 200.1 24
-         C203.7 50.9 198.2 71.6 183.3 84
-         Q194 77.8 207.7 79.9
-         C208.1 102.6 199.4 112.9 186 117.1
-         Q196.5 115 208 117.1
-         C203.6 133.6 195.9 141.9 186 146
-         V184 Q186 198 172 198 Z"/>
-    <clipPath id="folderClip"><use href="#folderShape"/></clipPath>
-    <clipPath id="wingClip"><use href="#wingShape"/></clipPath>
+    <!-- Back plate: clean rounded rectangle behind the sheets -->
+    <rect id="backPlate" x="22" y="34" width="212" height="186" rx="18" ry="18"/>
 
-    <!-- Folder: deeper terracotta, lit from the top left -->
-    <linearGradient id="folder" x1="0" y1="0" x2="0.35" y2="1">
-      <stop offset="0" stop-color="#CE5C3C"/>
-      <stop offset="1" stop-color="#983822"/>
-    </linearGradient>
-    <!-- Soft inner bevel along the folder's top edge -->
-    <linearGradient id="folderBevel" gradientUnits="userSpaceOnUse" x1="0" y1="51" x2="0" y2="89">
-      <stop offset="0" stop-color="#FFD9C4" stop-opacity="0.75"/>
-      <stop offset="0.35" stop-color="#FFD9C4" stop-opacity="0.18"/>
-      <stop offset="1" stop-color="#FFD9C4" stop-opacity="0"/>
-    </linearGradient>
-    <!-- Slight darkening toward the folder's bottom edge -->
-    <linearGradient id="folderBase" gradientUnits="userSpaceOnUse" x1="0" y1="170" x2="0" y2="198">
-      <stop offset="0" stop-color="#3A1206" stop-opacity="0"/>
-      <stop offset="1" stop-color="#3A1206" stop-opacity="0.16"/>
+    <!-- Front frosted-glass pocket: flared upper shoulders, asymmetric folder tab notch,
+         gentle inward taper down to rounded bottom corners -->
+    <path id="frontPocket"
+      d="M 28 72
+         H 106
+         C 118 72 124 76 132 86
+         L 140 96
+         C 146 103 153 106 164 106
+         H 226
+         C 238 106 245 114 244 126
+         L 234 202
+         C 232 214 223 222 211 222
+         H 45
+         C 33 222 24 214 22 202
+         L 12 90
+         C 11 79 18 72 28 72 Z"/>
+
+    <!-- Top contour of the front pocket for the crisp glass-lip specular highlight -->
+    <path id="pocketTopEdge"
+      d="M 14 88
+         C 14 78 20 73 29 73
+         H 106
+         C 118 73 124 77 132 87
+         L 140 97
+         C 146 104 153 107 164 107
+         H 225
+         C 236 107 242 114 242 125"/>
+
+    <clipPath id="backClip"><use href="#backPlate"/></clipPath>
+    <clipPath id="pocketClip"><use href="#frontPocket"/></clipPath>
+
+    <!-- Crisp three-sheet stack (drawn sharp above the pocket) -->
+    <g id="paperSheets">
+      <!-- Rightmost sheet (tilted slightly clockwise) -->
+      <g transform="translate(174 128) rotate(8) translate(-174 -128)">
+        <rect x="136" y="60" width="78" height="122" rx="9" fill="#EFEFF3"/>
+        <rect x="148" y="76" width="44" height="7" rx="3.5" fill="#CFCFD6"/>
+        <rect x="148" y="92" width="52" height="5.5" rx="2.75" fill="#D5D5DC"/>
+        <rect x="148" y="104" width="46" height="5.5" rx="2.75" fill="#D5D5DC"/>
+        <rect x="148" y="116" width="48" height="5.5" rx="2.75" fill="#D5D5DC"/>
+      </g>
+
+      <!-- Middle sheet (upright, behind the front-left sheet) -->
+      <g>
+        <rect x="104" y="45" width="88" height="138" rx="10" fill="#F6F6F9"/>
+        <rect x="122" y="64" width="52" height="8" rx="4" fill="#CECED6"/>
+        <rect x="122" y="84" width="54" height="5.5" rx="2.75" fill="#D2D2DA"/>
+        <rect x="122" y="96" width="46" height="5.5" rx="2.75" fill="#D2D2DA"/>
+        <rect x="122" y="108" width="50" height="5.5" rx="2.75" fill="#D2D2DA"/>
+        <rect x="122" y="120" width="44" height="5.5" rx="2.75" fill="#D2D2DA"/>
+      </g>
+
+      <!-- Leftmost front sheet (tilted slightly counter-clockwise, rising highest) -->
+      <g transform="translate(92 116) rotate(-8.5) translate(-92 -116)">
+        <rect x="42" y="42" width="102" height="152" rx="11" fill="url(#sheetFront)"/>
+        <rect x="55" y="60" width="76" height="8" rx="4" fill="#C8C8D0"/>
+        <rect x="55" y="82" width="33" height="6" rx="3" fill="#C2C2CC"/>
+        <rect x="96" y="82" width="35" height="6" rx="3" fill="#C2C2CC"/>
+        <rect x="55" y="95" width="33" height="6" rx="3" fill="#C2C2CC"/>
+        <rect x="96" y="95" width="35" height="6" rx="3" fill="#C2C2CC"/>
+        <rect x="55" y="108" width="33" height="6" rx="3" fill="#C2C2CC"/>
+        <rect x="96" y="108" width="35" height="6" rx="3" fill="#C2C2CC"/>
+        <rect x="55" y="121" width="33" height="6" rx="3" fill="#C2C2CC"/>
+        <rect x="96" y="121" width="35" height="6" rx="3" fill="#C2C2CC"/>
+        <rect x="55" y="134" width="33" height="6" rx="3" fill="#C2C2CC"/>
+        <rect x="96" y="134" width="35" height="6" rx="3" fill="#C2C2CC"/>
+      </g>
+    </g>
+
+    <!-- Higher-contrast sheet bars specifically for the frosted-glass blurred pass so the
+         softened document lines remain delicately readable through the translucent yellow pocket -->
+    <g id="paperSheetsFrosted">
+      <g transform="translate(174 128) rotate(8) translate(-174 -128)">
+        <rect x="136" y="60" width="78" height="122" rx="9" fill="#FFFFFF"/>
+        <rect x="148" y="92" width="52" height="6" rx="3" fill="#B59E66"/>
+        <rect x="148" y="105" width="46" height="6" rx="3" fill="#B59E66"/>
+        <rect x="148" y="118" width="48" height="6" rx="3" fill="#B59E66"/>
+      </g>
+      <g>
+        <rect x="104" y="45" width="88" height="138" rx="10" fill="#FFFFFF"/>
+        <rect x="122" y="84" width="54" height="6" rx="3" fill="#B59E66"/>
+        <rect x="122" y="97" width="46" height="6" rx="3" fill="#B59E66"/>
+        <rect x="122" y="110" width="50" height="6" rx="3" fill="#B59E66"/>
+        <rect x="122" y="123" width="44" height="6" rx="3" fill="#B59E66"/>
+      </g>
+      <g transform="translate(92 116) rotate(-8.5) translate(-92 -116)">
+        <rect x="42" y="42" width="102" height="152" rx="11" fill="#FFFFFF"/>
+        <rect x="55" y="82" width="33" height="6.5" rx="3.25" fill="#A68E55"/>
+        <rect x="96" y="82" width="35" height="6.5" rx="3.25" fill="#A68E55"/>
+        <rect x="55" y="96" width="33" height="6.5" rx="3.25" fill="#A68E55"/>
+        <rect x="96" y="96" width="35" height="6.5" rx="3.25" fill="#A68E55"/>
+        <rect x="55" y="110" width="33" height="6.5" rx="3.25" fill="#A68E55"/>
+        <rect x="96" y="110" width="35" height="6.5" rx="3.25" fill="#A68E55"/>
+        <rect x="55" y="124" width="33" height="6.5" rx="3.25" fill="#A68E55"/>
+        <rect x="96" y="124" width="35" height="6.5" rx="3.25" fill="#A68E55"/>
+        <rect x="55" y="138" width="33" height="6.5" rx="3.25" fill="#A68E55"/>
+        <rect x="96" y="138" width="35" height="6.5" rx="3.25" fill="#A68E55"/>
+      </g>
+    </g>
+
+    <!-- Back plate: clean luminous yellow-gold, smooth continuous shading (no horizontal seam) -->
+    <linearGradient id="backFill" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#EAB308"/>
+      <stop offset="0.38" stop-color="#D99B06"/>
+      <stop offset="0.78" stop-color="#BD7E04"/>
+      <stop offset="1" stop-color="#A66B02"/>
     </linearGradient>
 
-    <!-- Wing: darker at the root inside the folder, brightest at the tips -->
-    <linearGradient id="wing" gradientUnits="userSpaceOnUse" x1="80" y1="198" x2="200.1" y2="24">
-      <stop offset="0" stop-color="#D3613C"/>
-      <stop offset="0.5" stop-color="#EC7E51"/>
-      <stop offset="1" stop-color="#F9A979"/>
-    </linearGradient>
-    <!-- Curvature: the wing turns slightly darker away from its leading edge -->
-    <linearGradient id="wingTurn" gradientUnits="userSpaceOnUse" x1="160.4" y1="81.9" x2="197" y2="138.2">
-      <stop offset="0" stop-color="#3A1206" stop-opacity="0"/>
-      <stop offset="1" stop-color="#3A1206" stop-opacity="0.13"/>
-    </linearGradient>
-    <!-- Highlight on the leading edge, strongest toward the tip -->
-    <linearGradient id="wingEdge" gradientUnits="userSpaceOnUse" x1="96" y1="159" x2="200.1" y2="24">
-      <stop offset="0" stop-color="#FFF1E8" stop-opacity="0"/>
-      <stop offset="0.6" stop-color="#FFF1E8" stop-opacity="0.45"/>
-      <stop offset="1" stop-color="#FFF1E8" stop-opacity="0.8"/>
+    <!-- Top bevel on back plate -->
+    <linearGradient id="backBevel" gradientUnits="userSpaceOnUse" x1="0" y1="34" x2="0" y2="68">
+      <stop offset="0" stop-color="#FFF7C2" stop-opacity="0.9"/>
+      <stop offset="0.45" stop-color="#FDE047" stop-opacity="0.28"/>
+      <stop offset="1" stop-color="#FDE047" stop-opacity="0"/>
     </linearGradient>
 
-    <filter id="soft" x="-10%" y="-10%" width="120%" height="120%">
-      <feGaussianBlur stdDeviation="0.7"/>
+    <!-- Front paper subtle vertical shading -->
+    <linearGradient id="sheetFront" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="0.72" stop-color="#F8F8FB"/>
+      <stop offset="1" stop-color="#ECECF1"/>
+    </linearGradient>
+
+    <!-- Translucent bright yellow frosted pocket base -->
+    <linearGradient id="pocketBase" gradientUnits="userSpaceOnUse" x1="128" y1="72" x2="128" y2="222">
+      <stop offset="0" stop-color="#FDE047" stop-opacity="0.78"/>
+      <stop offset="0.44" stop-color="#FACC15" stop-opacity="0.86"/>
+      <stop offset="0.82" stop-color="#EAB308" stop-opacity="0.96"/>
+      <stop offset="1" stop-color="#D49406" stop-opacity="0.98"/>
+    </linearGradient>
+
+    <!-- Frosted glass rim depth on left & right curved walls (matches Dribbble's smoked side thickness) -->
+    <linearGradient id="pocketSides" gradientUnits="userSpaceOnUse" x1="12" y1="148" x2="244" y2="148">
+      <stop offset="0" stop-color="#C28104" stop-opacity="0.62"/>
+      <stop offset="0.11" stop-color="#EAB308" stop-opacity="0.12"/>
+      <stop offset="0.24" stop-color="#FEFCE8" stop-opacity="0"/>
+      <stop offset="0.76" stop-color="#FEFCE8" stop-opacity="0"/>
+      <stop offset="0.89" stop-color="#EAB308" stop-opacity="0.16"/>
+      <stop offset="1" stop-color="#B87703" stop-opacity="0.66"/>
+    </linearGradient>
+
+    <!-- Bottom depth pooling inside the frosted glass pocket -->
+    <linearGradient id="pocketBottomDepth" gradientUnits="userSpaceOnUse" x1="128" y1="164" x2="128" y2="222">
+      <stop offset="0" stop-color="#A66B00" stop-opacity="0"/>
+      <stop offset="0.62" stop-color="#B87802" stop-opacity="0.26"/>
+      <stop offset="1" stop-color="#9E6200" stop-opacity="0.48"/>
+    </linearGradient>
+
+    <!-- Luminous frosted veil across upper-middle of pocket -->
+    <radialGradient id="frostGlow" cx="0.45" cy="0.33" r="0.54">
+      <stop offset="0" stop-color="#FFFDF0" stop-opacity="0.48"/>
+      <stop offset="0.58" stop-color="#FEF08A" stop-opacity="0.2"/>
+      <stop offset="1" stop-color="#FACC15" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Glass lip highlight along top edge and notch -->
+    <linearGradient id="lipStroke" gradientUnits="userSpaceOnUse" x1="12" y1="72" x2="244" y2="124">
+      <stop offset="0" stop-color="#FFFDF0" stop-opacity="0.96"/>
+      <stop offset="0.48" stop-color="#FFFBE0" stop-opacity="0.88"/>
+      <stop offset="0.68" stop-color="#FFFFFF" stop-opacity="0.94"/>
+      <stop offset="1" stop-color="#FEF08A" stop-opacity="0.76"/>
+    </linearGradient>
+
+    <!-- Subtle outer rim so bright yellow stays crisp against white light-mode taskbars -->
+    <linearGradient id="pocketRim" gradientUnits="userSpaceOnUse" x1="128" y1="72" x2="128" y2="222">
+      <stop offset="0" stop-color="#FFF9D6" stop-opacity="0.72"/>
+      <stop offset="0.5" stop-color="#CA8A04" stop-opacity="0.46"/>
+      <stop offset="1" stop-color="#9E6400" stop-opacity="0.58"/>
+    </linearGradient>
+
+    <!-- Filters -->
+    <filter id="groundShadow" x="-15%" y="-10%" width="130%" height="135%">
+      <feDropShadow dx="0" dy="6" stdDeviation="6.5" flood-color="#784B00" flood-opacity="0.22"/>
     </filter>
-    <filter id="castBlur" x="-20%" y="-20%" width="140%" height="140%">
-      <feGaussianBlur stdDeviation="3.2"/>
+    <filter id="paperShadow" x="-15%" y="-15%" width="135%" height="135%">
+      <feDropShadow dx="1.5" dy="2.5" stdDeviation="2.8" flood-color="#6B4200" flood-opacity="0.16"/>
     </filter>
-    <!-- Soft shadow under the whole icon -->
-    <filter id="ground" x="-20%" y="-20%" width="140%" height="150%">
-      <feDropShadow dx="0" dy="4" stdDeviation="4.5" flood-color="#3A1408" flood-opacity="0.2"/>
+    <filter id="frostedBlur" x="-15%" y="-15%" width="130%" height="130%">
+      <feGaussianBlur stdDeviation="4.6"/>
+    </filter>
+    <filter id="softRim" x="-10%" y="-10%" width="120%" height="120%">
+      <feGaussianBlur stdDeviation="0.9"/>
     </filter>
   </defs>
 
-  <!-- Placed so the drawing's visual mass sits where File Explorer's folder icon's does: about
-       0.6 px below the center at 24 px. Drawn lower, beside the taskbar's other icons it read as
-       a step lower and smaller (#1012). -->
-  <g transform="translate(9 -17) translate(128 128) scale(0.95) translate(-128 -128) translate(-12 -10.75) scale(1.25)" filter="url(#ground)">
-    <!-- Folder -->
-    <use href="#folderShape" fill="url(#folder)"/>
-    <g clip-path="url(#folderClip)">
-      <rect x="0" y="160" width="256" height="60" fill="url(#folderBase)"/>
-      <use href="#folderShape" fill="none" stroke="url(#folderBevel)" stroke-width="3.5" filter="url(#soft)"/>
-      <!-- Shadow of the wing, falling only on the folder -->
-      <use href="#wingShape" fill="#3A1206" fill-opacity="0.42" transform="translate(-3 2)" filter="url(#castBlur)"/>
+  <g filter="url(#groundShadow)">
+    <!-- 1. Back plate -->
+    <use href="#backPlate" fill="url(#backFill)"/>
+    <g clip-path="url(#backClip)">
+      <use href="#backPlate" fill="none" stroke="url(#backBevel)" stroke-width="3.5" filter="url(#softRim)"/>
     </g>
 
-    <!-- Wing -->
-    <use href="#wingShape" fill="url(#wing)"/>
-    <g clip-path="url(#wingClip)">
-      <use href="#wingShape" fill="url(#wingTurn)"/>
-      <path fill="none" stroke="url(#wingEdge)" transform="translate(186 198) scale(1 0.9) translate(-186 -198)" stroke-width="4" stroke-linecap="round" filter="url(#soft)"
-        d="M74 198 C106 127.4 143.3 86.1 181.3 69.5 C193.6 60.2 200.6 46.8 200.1 24"/>
+    <!-- 2. Crisp white document sheets peeking out above the pocket -->
+    <g filter="url(#paperShadow)">
+      <use href="#paperSheets"/>
     </g>
+
+    <!-- 3. Front frosted translucent bright-yellow glass pocket -->
+    <g clip-path="url(#pocketClip)">
+      <!-- Translucent yellow glass fill -->
+      <use href="#frontPocket" fill="url(#pocketBase)"/>
+      <!-- Simulated backdrop-blur of the white sheets glowing through the frosted yellow glass -->
+      <g filter="url(#frostedBlur)" opacity="0.74">
+        <use href="#paperSheetsFrosted"/>
+      </g>
+      <!-- Bright translucent yellow glass tint over the blurred papers -->
+      <use href="#frontPocket" fill="#FACC15" fill-opacity="0.34"/>
+      <!-- Frosted light diffusion in upper center -->
+      <use href="#frontPocket" fill="url(#frostGlow)"/>
+      <!-- Thicker deeper-gold curved side walls & bottom pool -->
+      <use href="#frontPocket" fill="url(#pocketSides)"/>
+      <use href="#frontPocket" fill="url(#pocketBottomDepth)"/>
+      <!-- Glossy glass top lip along the tab notch -->
+      <use href="#pocketTopEdge" fill="none" stroke="url(#lipStroke)" stroke-width="3" stroke-linecap="round"/>
+      <!-- Soft inner specular glint along the left flared edge -->
+      <path d="M 15 90 L 25 201 C 27 212 34 219 45 219" fill="none" stroke="#FFFCE0" stroke-opacity="0.42" stroke-width="2.5" stroke-linecap="round" filter="url(#softRim)"/>
+    </g>
+
+    <!-- Crisp 1.25px rim outline -->
+    <use href="#frontPocket" fill="none" stroke="url(#pocketRim)" stroke-width="1.25"/>
   </g>
 </svg>
