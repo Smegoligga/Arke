@@ -1646,6 +1646,10 @@ pub fn wash() -> Rgba {
 pub fn wash_strong() -> Rgba {
     alpha(p().ink, p().a_wash_strong)
 }
+/// Subtle alternating stripe behind odd rows in the Details list when row stripes are on.
+pub fn row_stripe() -> Rgba {
+    alpha(p().ink, if is_dark() { 0.028 } else { 0.022 })
+}
 
 // --- Semantic: signal ---
 

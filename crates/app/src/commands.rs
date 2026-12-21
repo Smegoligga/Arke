@@ -311,6 +311,24 @@ pub(crate) static COMMANDS: &[Command] = &[
         [],
         crate::explorer::ToggleExtensions
     ),
+    command!(
+        "toggle_flat_view",
+        EXPLORER,
+        ["ctrl-shift-b"],
+        crate::explorer::ToggleFlatView
+    ),
+    command!(
+        "toggle_grid_names",
+        EXPLORER,
+        [],
+        crate::explorer::ToggleGridNames
+    ),
+    command!(
+        "toggle_row_stripes",
+        EXPLORER,
+        [],
+        crate::explorer::ToggleRowStripes
+    ),
     // No key by default (#180): the button over the preview pane's details does the same.
     command!(
         "toggle_preview_details",

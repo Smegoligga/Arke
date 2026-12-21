@@ -11,7 +11,8 @@ use gpui::{App, Context, ScrollStrategy, SharedString, Window};
 
 use super::{
     AppEvent, ErrorAction, Explorer, ExplorerEvent, GoBack, GoForward, GoUp, HISTORY_MENU_MAX,
-    PageClosed, PendingNav, Refresh, ToggleExtensions, ToggleHidden, same_folder, spawn_thread,
+    PageClosed, PendingNav, Refresh, ToggleExtensions, ToggleGridNames, ToggleHidden,
+    ToggleRowStripes, same_folder, spawn_thread,
 };
 use crate::settings::SettingsStore;
 
@@ -980,6 +981,50 @@ impl Explorer {
         let show = !self.display.show_extensions;
         SettingsStore::global(cx).update(cx, |s, cx| {
             s.update(|st| st.show_extensions = show, cx);
+        });
+    }
+
+    /// Toggles bare thumbnail tiles (hide names under icons in Icons view).
+    pub(super) fn toggle_grid_names(
+        &mut self,
+        _: &ToggleGridNames,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let hide = !self.display.hide_grid_names;
+        SettingsStore::global(cx).update(cx, |s, cx| {
+            s.update(|st| st.hide_grid_names = hide, cx);
+        });
+    }
+
+    /// Toggles subtle alternating row stripes in Details view.
+    pub(super) fn toggle_row_stripes(
+        &mut self,
+        _: &ToggleRowStripes,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let stripes = !self.display.row_stripes;
+        SettingsStore::global(cx).update(cx, |s, cx| {
+            s.update(|st| st.row_stripes = stripes, cx);
+        });
+    }
+
+    /// Toggles the right-hand Preview pane (respecting dialog preview setting in picker mode).
+    pub(super) fn toggle_preview_pane(&self, cx: &mut Context<Self>) {
+        let show = !self.display.preview_pane;
+        let picker = self.picker_mode.is_active();
+        SettingsStore::global(cx).update(cx, |s, cx| {
+            s.update(
+                |st| {
+                    if picker {
+                        st.dialog_preview_pane = show;
+                    } else {
+                        st.preview_pane = show;
+                    }
+                },
+                cx,
+            );
         });
     }
 }

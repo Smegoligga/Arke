@@ -291,7 +291,12 @@ impl Explorer {
     /// under its two name lines (they still fit).
     pub(crate) fn tile(&self) -> theme::Tile {
         let tile = self.icons.size.tile();
-        if self.display.density == crate::settings::Density::Compact {
+        if self.display.hide_grid_names {
+            theme::Tile {
+                h: tile.image + theme::s_12(),
+                ..tile
+            }
+        } else if self.display.density == crate::settings::Density::Compact {
             theme::Tile {
                 h: tile.h - theme::s_4(),
                 ..tile

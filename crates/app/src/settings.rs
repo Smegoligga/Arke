@@ -1143,6 +1143,10 @@ pub(crate) struct Settings {
     pub(crate) show_extensions: bool,
     /// Thumbnails for images in grid view; type icons when off.
     pub(crate) show_thumbnails: bool,
+    /// Hide file and folder names under thumbnails in Icons view (Glint-style bare grid).
+    pub(crate) hide_grid_names: bool,
+    /// Draw subtle alternating row stripes behind odd rows in Details view.
+    pub(crate) row_stripes: bool,
     /// Thumbnails on network locations too (shares and mapped drives; never SFTP, WebDAV, FTP or
     /// phones). Reads the files from the server, through the network lane (`media.rs`). On by
     /// default since settings version 4 ([`Settings::migrate_to_4`] switched it on once for older
@@ -1481,6 +1485,8 @@ impl Default for Settings {
             start_location: StartLocation::default(),
             show_extensions: true,
             show_thumbnails: true,
+            hide_grid_names: false,
+            row_stripes: false,
             network_thumbnails: true,
             sort_by: SortBy::default(),
             sort_descending: false,

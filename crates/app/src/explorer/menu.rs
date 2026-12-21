@@ -236,6 +236,16 @@ pub(crate) enum MenuCommand {
     ViewColumns,
     /// The photo wall (#289).
     ViewPhotos,
+    /// Glint-style Flat view: flatten all files in subfolders into one list.
+    ToggleFlatView,
+    /// Hide file/folder labels under thumbnails in Icons view.
+    ToggleGridNames,
+    /// Alternating subtle row stripes in Details view.
+    ToggleRowStripes,
+    /// Show or hide the right-hand Preview pane.
+    TogglePreviewPane,
+    /// Show or hide hidden files and folders.
+    ToggleHidden,
     /// Background menu "Sort by": sort by this column, as the Sort button's flyout does.
     SortBy(arke_core::SortColumn),
     /// Background menu "Sort by": ascending (`true`) or descending.
@@ -391,11 +401,14 @@ pub(crate) const fn glyph_for(command: MenuCommand) -> Option<Icon> {
         C::OpenTerminal => Icon::Terminal,
         C::Compress | C::ExtractAll => Icon::Zip,
         C::Refresh => Icon::Refresh,
-        C::ViewDetails => Icon::ViewList,
+        C::ViewDetails | C::ToggleRowStripes => Icon::ViewList,
         C::ViewList => Icon::ViewFlow,
-        C::ViewIcons => Icon::ViewGrid,
+        C::ViewIcons | C::ToggleGridNames => Icon::ViewGrid,
         C::ViewColumns => Icon::ViewColumns,
         C::ViewPhotos => Icon::ViewPhotos,
+        C::ToggleFlatView => Icon::Subfolders,
+        C::TogglePreviewPane => Icon::Preview,
+        C::ToggleHidden => Icon::EyeOff,
         C::RevealInExplorer => Icon::Explorer,
         C::TogglePin => Icon::Pin,
         C::NewTextFile | C::NewFileIn => Icon::Plus,
@@ -458,6 +471,10 @@ pub(crate) const fn command_id(command: MenuCommand) -> Option<&'static str> {
         C::ViewDetails => "view_details",
         C::ViewList => "view_list",
         C::ViewPhotos => "view_photos",
+        C::ToggleFlatView => "toggle_flat_view",
+        C::ToggleGridNames => "toggle_grid_names",
+        C::ToggleRowStripes => "toggle_row_stripes",
+        C::ToggleHidden => "toggle_hidden",
         C::ToggleSync => "toggle_sync_browsing",
         C::ToggleCompare => "compare_folders",
         C::Paste => "paste",

@@ -331,6 +331,9 @@ impl Explorer {
         // the highlight doesn't ask again.
         let drop_ok = (program.is_some() || drop_dir.as_ref().is_some_and(|(_, own)| *own))
             .then(|| Rc::new(Cell::new(false)));
+        let striped = self.display.row_stripes
+            && ix % 2 == 1
+            && (self.view_mode == ViewMode::Details || self.search.mode);
         let wash = row_wash(
             ix,
             &group,
@@ -338,7 +341,8 @@ impl Explorer {
             is_cursor,
             focused,
             drop_ok.as_ref().map(Rc::clone),
-        );
+        )
+        .when(!is_selected && striped, |d| d.bg(theme::row_stripe()));
         // The row's wash draws the highlight of a folder or program row; a file inside an expanded
         // folder passes drops to that folder and isn't highlighted itself.
         let place = match program {
@@ -1039,7 +1043,11 @@ impl Explorer {
                         let decor = self.decoration(k, entry, &marks);
                         let play = self.play_mark(entry, decor.picture(), tile);
                         let shown = decor.name_text();
-                        let label = self.tile_label(ix, entry, rename_input, shown, cx);
+                        let hide_names = self.display.hide_grid_names;
+                        let is_renaming = rename_input.is_some();
+                        let label = (!hide_names || is_renaming)
+                            .then(|| self.tile_label(ix, entry, rename_input, shown, cx));
+                        let bare_tip = (hide_names && !is_renaming).then(|| entry.name.to_string());
                         let corner = self.corner_marks(ix, entry, &decor);
                         let check = self.tile_check(ix, is_selected, cx);
                         let drops = (self.drop_dir(ix), self.drop_program(ix, cx));
@@ -1058,10 +1066,13 @@ impl Explorer {
                             .flex()
                             .flex_col()
                             .items_center()
-                            .pt(theme::s_4())
+                            .when(hide_names, gpui::Styled::justify_center)
+                            .when(!hide_names, |d| d.pt(theme::s_4()).gap(theme::s_4()))
                             .px(theme::s_4())
-                            .gap(theme::s_4())
                             .map(|tile| decor.dress(tile))
+                            .when_some(bare_tip, |d, tip| {
+                                d.tooltip(crate::workspace::tooltip(tip))
+                            })
                             // Just copied: a flash under the tile's content.
                             .children(flash_at(flash.as_ref(), k).map(|s| copy_flash(s, true)))
                             .child(
@@ -1081,7 +1092,7 @@ impl Explorer {
                                     ))
                                     .children(play),
                             )
-                            .child(label)
+                            .children(label.map(|l| Self::tile_label_slot(l, hide_names)))
                             // Last: GPUI paints in order, so they cover the thumbnail (#746).
                             .children(check)
                             .children(corner)
@@ -1097,6 +1108,21 @@ impl Explorer {
                     .into_any_element()
             })
             .collect()
+    }
+
+    fn tile_label_slot(label: AnyElement, bare: bool) -> AnyElement {
+        if !bare {
+            return label;
+        }
+        div()
+            .absolute()
+            .bottom(theme::s_2())
+            .left(theme::s_2())
+            .right(theme::s_2())
+            .bg(theme::paper())
+            .rounded(theme::r_4())
+            .child(label)
+            .into_any_element()
     }
 
     fn grid_list(&mut self, len: usize, focused: bool, cx: &mut Context<Self>) -> AnyElement {

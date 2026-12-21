@@ -750,6 +750,22 @@ pub(super) static ROWS: &[Row] = &[
     )
     .holds(on_off!(folder_sizes)),
     Row::new(
+        (P::Browsing, G::Shown, 72),
+        "hide-grid-names",
+        "view.hide_grid_names",
+        files::hide_grid_names,
+    )
+    .words(&["grid", "icons", "names", "labels", "thumbnails"])
+    .holds(on_off!(hide_grid_names)),
+    Row::new(
+        (P::Browsing, G::Shown, 74),
+        "row-stripes",
+        "view.row_stripes",
+        files::row_stripes,
+    )
+    .words(&["zebra", "alternating", "rows", "details", "list"])
+    .holds(on_off!(row_stripes)),
+    Row::new(
         (P::Browsing, G::Clicking, 10),
         "single-click",
         "settings.single_click",

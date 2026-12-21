@@ -458,51 +458,95 @@ impl Explorer {
         cx.notify();
     }
 
-    /// Background menu "View" submenu: the layouts, the current one checked, as in Explorer's and
-    /// Files' menus.
+    /// Background menu "View" submenu: the five layouts plus Glint-inspired flat view, disk usage
+    /// map, bare grid, row stripes, preview pane, and hidden-item toggles.
     fn view_submenu(&self) -> MenuEntry {
         use MenuCommand as C;
         let mode = self.view_mode;
         let label = t!("menu.view");
         let access = own_access("view", &label, None);
+        let mut children = vec![
+            checked_item(
+                lab("view_details", t!("menu.view_details")),
+                KEYED,
+                C::ViewDetails,
+                mode == ViewMode::Details,
+            ),
+            checked_item(
+                lab("view_list", t!("view.list")),
+                KEYED,
+                C::ViewList,
+                mode == ViewMode::List,
+            ),
+            checked_item(
+                lab("view_icons", t!("view.icons")),
+                None,
+                C::ViewIcons,
+                mode == ViewMode::Icons,
+            ),
+            checked_item(
+                lab("view_columns", t!("settings.view_columns")),
+                None,
+                C::ViewColumns,
+                mode == ViewMode::Columns,
+            ),
+            checked_item(
+                lab("view_photos", t!("view.photos")),
+                KEYED,
+                C::ViewPhotos,
+                mode == ViewMode::Photos,
+            ),
+        ];
+        if let Some(dir) = self.current_path() {
+            children.push(MenuEntry::Separator);
+            children.push(checked_item(
+                t!("view.flat_view"),
+                KEYED,
+                C::ToggleFlatView,
+                self.search.flat,
+            ));
+            if !arke_core::archive_path::in_archive(dir) && !self.picker_mode.is_active() {
+                children.push(item(
+                    t!("disk_usage.analyze_here"),
+                    None,
+                    C::AnalyzeDiskUsage,
+                ));
+            }
+        }
+        children.extend([
+            MenuEntry::Separator,
+            checked_item(
+                t!("view.hide_grid_names"),
+                KEYED,
+                C::ToggleGridNames,
+                self.display.hide_grid_names,
+            ),
+            checked_item(
+                t!("view.row_stripes"),
+                KEYED,
+                C::ToggleRowStripes,
+                self.display.row_stripes,
+            ),
+            checked_item(
+                t!("view.preview_pane"),
+                None,
+                C::TogglePreviewPane,
+                self.display.preview_pane,
+            ),
+            checked_item(
+                t!("settings.show_hidden"),
+                KEYED,
+                C::ToggleHidden,
+                self.display.show_hidden,
+            ),
+        ]);
         MenuEntry::Submenu {
             label: label.into(),
             access,
             enabled: true,
             icon: None,
             glyph: None,
-            children: vec![
-                checked_item(
-                    lab("view_details", t!("menu.view_details")),
-                    KEYED,
-                    C::ViewDetails,
-                    mode == ViewMode::Details,
-                ),
-                checked_item(
-                    lab("view_list", t!("view.list")),
-                    KEYED,
-                    C::ViewList,
-                    mode == ViewMode::List,
-                ),
-                checked_item(
-                    lab("view_icons", t!("view.icons")),
-                    None,
-                    C::ViewIcons,
-                    mode == ViewMode::Icons,
-                ),
-                checked_item(
-                    lab("view_columns", t!("settings.view_columns")),
-                    None,
-                    C::ViewColumns,
-                    mode == ViewMode::Columns,
-                ),
-                checked_item(
-                    lab("view_photos", t!("view.photos")),
-                    KEYED,
-                    C::ViewPhotos,
-                    mode == ViewMode::Photos,
-                ),
-            ],
+            children,
             shell: false,
             lazy: None,
             key: Some("view"),
@@ -1344,6 +1388,11 @@ fn pref_key(entry: &MenuEntry) -> Option<&'static str> {
             | C::ViewIcons
             | C::ViewColumns
             | C::ViewPhotos
+            | C::ToggleFlatView
+            | C::ToggleGridNames
+            | C::ToggleRowStripes
+            | C::TogglePreviewPane
+            | C::ToggleHidden
             | C::SortBy(_)
             | C::SortDirection(_)
             | C::FolderOrder(_)

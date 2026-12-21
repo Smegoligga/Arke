@@ -818,3 +818,116 @@ fn every_group_collapses_and_expands_at_once(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(collapsed(&view, cx), 0);
 }
+
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn flat_view_flattens_subfolders_and_exits_cleanly(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\flat", vec![file("top.txt", 10), dir("sub")]);
+    fs.insert_dir(r"C:\flat\sub", vec![file("deep.txt", 20)]);
+    let (ws, cx) = setup_workspace(cx, fs, r"C:\flat");
+    let view = ws.update(cx, |ws, _| ws.active_view().clone());
+    wait_until(cx, &view, "load", loaded(r"C:\flat"));
+
+    cx.dispatch_action(crate::explorer::ToggleFlatView);
+    wait_until(cx, &view, "flat view hits", |v| {
+        v.search.flat
+            && v.search
+                .results
+                .as_ref()
+                .is_some_and(|r| !r.searching && r.hits.len() == 2)
+    });
+    let rels: Vec<String> = view.update(cx, |v, _| {
+        let mut out: Vec<String> = v
+            .search
+            .results
+            .as_ref()
+            .unwrap()
+            .hits
+            .iter()
+            .map(|h| h.rel.to_string())
+            .collect();
+        out.sort();
+        out
+    });
+    assert_eq!(rels, vec![r"sub\deep.txt", "top.txt"]);
+
+    // Escape leaves Flat view and restores the folder view.
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    assert!(view.update(cx, |v, _| !v.search.flat && !v.search.mode));
+}
+
+#[gpui::test]
+#[cfg_attr(not(windows), ignore = "written with Windows paths")]
+fn glint_view_toggles_update_tiles_stripes_and_view_submenu(cx: &mut TestAppContext) {
+    use crate::explorer::MenuEntryForTest as E;
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\gv", vec![file("a.png", 10), file("b.png", 20)]);
+    let (ws, cx) = setup_workspace(cx, fs, r"C:\gv");
+    let view = ws.update(cx, |ws, _| ws.active_view().clone());
+    wait_until(cx, &view, "load", loaded(r"C:\gv"));
+
+    let normal_h = view.update(cx, |v, _| v.tile().h);
+    cx.dispatch_action(crate::explorer::ToggleGridNames);
+    cx.run_until_parked();
+    let (bare_h, img_h, flag) = view.update(cx, |v, _| {
+        (v.tile().h, v.tile().image, v.display.hide_grid_names)
+    });
+    assert!(flag);
+    assert!(bare_h < normal_h, "bare tile height should shrink");
+    assert_eq!(bare_h, img_h + crate::theme::s_12());
+
+    cx.dispatch_action(crate::explorer::ToggleRowStripes);
+    cx.run_until_parked();
+    assert!(view.update(cx, |v, _| v.display.row_stripes));
+    assert!(settings(cx).row_stripes);
+
+    // Background context menu View submenu exposes the added Glint view modes & toggles.
+    right_click(&view, cx, None);
+    let view_sub: Vec<String> = view.update(cx, |v, _| {
+        let menu = v.context_menu.open.as_ref().expect("background menu open");
+        let E::Submenu { children, .. } = menu
+            .entries
+            .iter()
+            .find(|e| {
+                matches!(
+                    e,
+                    E::Submenu {
+                        key: Some("view"),
+                        ..
+                    }
+                )
+            })
+            .expect("View submenu present")
+        else {
+            unreachable!()
+        };
+        children
+            .iter()
+            .filter_map(|e| match e {
+                E::Item(i) => Some(i.label.to_string()),
+                _ => None,
+            })
+            .collect()
+    });
+    for key in [
+        "menu.view_details",
+        "view.list",
+        "view.icons",
+        "settings.view_columns",
+        "view.photos",
+        "view.flat_view",
+        "disk_usage.analyze_here",
+        "view.hide_grid_names",
+        "view.row_stripes",
+        "view.preview_pane",
+        "settings.show_hidden",
+    ] {
+        let label = t!(key).into_owned();
+        assert!(
+            view_sub.contains(&label),
+            "View submenu missing {key} ({label}): {view_sub:?}"
+        );
+    }
+}

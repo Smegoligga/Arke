@@ -237,6 +237,12 @@ actions!(
         /// Shows or hides file name extensions, as the view options' switch does (no key by
         /// default, #880).
         ToggleExtensions,
+        /// Ctrl+Shift+B: toggles Flat view, flattening all files across subfolders into one list.
+        ToggleFlatView,
+        /// Shows or hides file/folder labels under thumbnails in Icons view (Glint-style bare grid).
+        ToggleGridNames,
+        /// Shows or hides subtle alternating stripes behind odd rows in Details view.
+        ToggleRowStripes,
         /// Folds the preview pane's details away or brings them back, as the button over them
         /// does (no key by default, #180).
         TogglePreviewDetails,
@@ -363,6 +369,7 @@ pub(crate) fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-k", FocusComputerSearch, root),
         KeyBinding::new("alt-s", ToggleSearchMode, root),
         KeyBinding::new("ctrl-h", ToggleHidden, root),
+        KeyBinding::new("ctrl-shift-b", ToggleFlatView, root),
         KeyBinding::new("ctrl-shift-c", CopyAsPath, root),
         KeyBinding::new("ctrl-shift-a", AddToShelf, root),
     ]);
@@ -1364,6 +1371,10 @@ pub(crate) struct DisplayPrefs {
     pub(crate) group: groups::Grouping,
     /// Show thumbnails in the grid (settings).
     pub(crate) show_thumbnails: bool,
+    /// Hide file/folder labels below thumbnails in Icons view (settings).
+    pub(crate) hide_grid_names: bool,
+    /// Alternating subtle row stripes in Details view (settings).
+    pub(crate) row_stripes: bool,
     /// Read images and exe icons on network locations too (settings, off by default).
     pub(crate) network_thumbnails: bool,
     /// Names given to mapped drives and network places (settings), shown for their roots.
@@ -1392,6 +1403,8 @@ impl DisplayPrefs {
             status_chip: settings.status_chip,
             group: settings.default_grouping(),
             show_thumbnails: settings.show_thumbnails,
+            hide_grid_names: settings.hide_grid_names,
+            row_stripes: settings.row_stripes,
             network_thumbnails: settings.network_thumbnails,
             place_names: settings.place_names.clone(),
             language: crate::settings::Language::System,
@@ -1804,6 +1817,8 @@ impl Explorer {
             self.ensure_sorted(cx);
         }
         self.display.show_thumbnails = settings.show_thumbnails;
+        self.display.hide_grid_names = settings.hide_grid_names;
+        self.display.row_stripes = settings.row_stripes;
         self.display.network_thumbnails = settings.network_thumbnails;
         self.display.place_names = settings.place_names.clone();
         self.tree_setting(settings.details_tree);

@@ -98,6 +98,22 @@ on_off_row!(
     "sync-catalog-ads",
     sync_catalog_ads
 );
+on_off_row!(
+    hide_grid_names,
+    Icon::ViewGrid,
+    t!("view.hide_grid_names"),
+    Some(t!("view.hide_grid_names_desc")),
+    "hide-grid-names",
+    hide_grid_names
+);
+on_off_row!(
+    row_stripes,
+    Icon::ViewList,
+    t!("view.row_stripes"),
+    Some(t!("view.row_stripes_desc")),
+    "row-stripes",
+    row_stripes
+);
 
 /// "Show thumbnails"; network locations have a line of their own under it.
 pub(super) fn thumbnails(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> AnyElement {

@@ -25,6 +25,8 @@ pub(crate) struct Search {
     pub(crate) waiting: Option<super::scope::Scope>,
     /// Search scope is the whole PC (`mode` is also true; results come from the index).
     pub(super) global: bool,
+    /// Flat view (`Ctrl+Shift+B`): lists every file in the current folder and all subfolders.
+    pub(crate) flat: bool,
     /// Root and include-hidden flag of the running walk. If neither changes, only the query is
     /// updated.
     pub(super) root: Option<(PathBuf, bool)>,
@@ -55,6 +57,7 @@ impl Search {
             mode: false,
             waiting: None,
             global: false,
+            flat: false,
             root: None,
             within: None,
             results: None,
@@ -86,10 +89,41 @@ impl Search {
         self.gone.clear();
         self.cursor = None;
         self.global = false;
+        self.flat = false;
     }
 }
 
 impl Explorer {
+    /// Toggles Glint-style Flat view: flattens every file in the current folder and all its
+    /// subfolders into one sortable list (reusing the indexed/background search walk).
+    pub(super) fn toggle_flat_view(&mut self, cx: &mut Context<Self>) {
+        if self.search.flat {
+            self.search.flat = false;
+            self.set_search_mode(false, cx);
+            return;
+        }
+        if self.current_path().is_none() {
+            return;
+        }
+        self.search.flat = true;
+        self.search.global = false;
+        self.search.within = None;
+        self.search.waiting = None;
+        if self.search.mode {
+            self.update_search(cx);
+        } else {
+            self.set_search_mode(true, cx);
+        }
+    }
+
+    pub(super) fn toggle_flat_view_action(
+        &mut self,
+        _: &super::ToggleFlatView,
+        _: &mut gpui::Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.toggle_flat_view(cx);
+    }
     pub(super) fn set_search_mode(&mut self, on: bool, cx: &mut Context<Self>) {
         if self.search.mode == on {
             return;

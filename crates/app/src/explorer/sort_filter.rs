@@ -334,6 +334,9 @@ impl Explorer {
 
     /// No name and no filters to search for (blank, or `content:""` still being typed).
     pub(crate) fn nothing_to_search(&self) -> bool {
+        if self.search.flat {
+            return false;
+        }
         // The clock only shifts date ranges, which doesn't change whether there are any.
         Query::parse(&self.query, Clock::default()).is_empty()
     }

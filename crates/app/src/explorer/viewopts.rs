@@ -116,6 +116,14 @@ impl Explorer {
             Choice::Switch(ViewSwitch::ShowHidden),
             Choice::Switch(ViewSwitch::ShowExtensions),
         ]);
+        if mode == ViewMode::Icons {
+            choices.push(Choice::Switch(ViewSwitch::HideGridNames));
+        } else if mode == ViewMode::Details {
+            choices.push(Choice::Switch(ViewSwitch::RowStripes));
+        }
+        if self.current_path().is_some() {
+            choices.push(Choice::Switch(ViewSwitch::FlatView));
+        }
         choices
     }
 
@@ -327,13 +335,14 @@ impl Explorer {
             None
         };
         let grouped = self.group_choice().on;
+        let flat = self.search.flat;
         let this = cx.entity().downgrade();
         let toggles: Vec<AnyElement> = choices
             .iter()
             .filter_map(|&choice| match choice {
                 Choice::Switch(switch) => Some(toggle_row(
                     switch,
-                    switch.on(&settings, grouped),
+                    switch.on(&settings, grouped, flat),
                     this.clone(),
                     mark(choice),
                     cx,
@@ -628,6 +637,24 @@ fn toggle_row(
             None,
             None,
         ),
+        ViewSwitch::HideGridNames => (
+            "vo-hide-grid-names",
+            t!("view.hide_grid_names"),
+            None,
+            crate::commands::key_now("toggle_grid_names", cx),
+        ),
+        ViewSwitch::RowStripes => (
+            "vo-row-stripes",
+            t!("view.row_stripes"),
+            None,
+            crate::commands::key_now("toggle_row_stripes", cx),
+        ),
+        ViewSwitch::FlatView => (
+            "vo-flat-view",
+            t!("view.flat_view"),
+            Some(t!("view.flat_view_desc")),
+            crate::commands::key_now("toggle_flat_view", cx),
+        ),
     };
     // The switch is named after the row for screen readers (#322).
     let a11y = crate::a11y::active();
@@ -666,13 +693,15 @@ fn toggle_row(
         .children(shortcut.map(crate::components::Keycap::new))
         .child(
             div().flex_none().child(match switch {
-                // The folder's own (#478), not a setting.
-                ViewSwitch::GroupRows => crate::components::Switch::new(id, on)
-                    .claim(claim)
-                    .on_toggle(move |_, _, cx| {
-                        let _ = this.update(cx, |this, cx| this.flip_view_switch(switch, cx));
-                    })
-                    .into_any_element(),
+                // Per-pane toggles (grouping, flat view), not global settings.
+                ViewSwitch::GroupRows | ViewSwitch::FlatView => {
+                    crate::components::Switch::new(id, on)
+                        .claim(claim)
+                        .on_toggle(move |_, _, cx| {
+                            let _ = this.update(cx, |this, cx| this.flip_view_switch(switch, cx));
+                        })
+                        .into_any_element()
+                }
                 _ => crate::workspace::flyout_switch(id, on, move |s| switch.flip(s), claim),
             }),
         )

@@ -203,6 +203,15 @@ impl Explorer {
             C::ViewIcons => self.show_icons(cx),
             C::ViewColumns => self.view_columns(&crate::explorer::ViewColumns, window, cx),
             C::ViewPhotos => self.view_photos(&crate::explorer::ViewPhotos, window, cx),
+            C::ToggleFlatView => self.toggle_flat_view(cx),
+            C::ToggleGridNames => {
+                self.toggle_grid_names(&crate::explorer::ToggleGridNames, window, cx);
+            }
+            C::ToggleRowStripes => {
+                self.toggle_row_stripes(&crate::explorer::ToggleRowStripes, window, cx);
+            }
+            C::TogglePreviewPane => self.toggle_preview_pane(cx),
+            C::ToggleHidden => self.toggle_hidden(&crate::explorer::ToggleHidden, window, cx),
             C::SortBy(column) => self.pick_sort_column(column, cx),
             C::SortDirection(ascending) => self.pick_sort_direction(ascending, cx),
             C::FolderOrder(order) => self.pick_folder_order(order, cx),

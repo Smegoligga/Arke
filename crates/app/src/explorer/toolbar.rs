@@ -434,37 +434,49 @@ pub(super) enum ViewSwitch {
     ShowHidden,
     /// File name extensions.
     ShowExtensions,
+    /// Hide file/folder labels under thumbnails in Icons view (Glint-style bare grid).
+    HideGridNames,
+    /// Subtle alternating stripes behind odd rows in Details view.
+    RowStripes,
+    /// Flattens every file across subfolders into one sortable list for this pane.
+    FlatView,
 }
 
 impl ViewSwitch {
-    /// Whether it is on: its setting, or for grouping whether the folder shown is `grouped`.
-    pub(super) const fn on(self, s: &Settings, grouped: bool) -> bool {
+    /// Whether it is on: its setting, or for per-pane modes whether `grouped`/`flat` is active.
+    pub(super) const fn on(self, s: &Settings, grouped: bool, flat: bool) -> bool {
         match self {
             Self::GroupRows => grouped,
             Self::DetailsTree => s.details_tree,
             Self::ShowHidden => s.show_hidden,
             Self::ShowExtensions => s.show_extensions,
+            Self::HideGridNames => s.hide_grid_names,
+            Self::RowStripes => s.row_stripes,
+            Self::FlatView => flat,
         }
     }
 
-    /// Turns its setting the other way. Grouping has none: the folder shown changes instead
-    /// ([`Explorer::flip_view_switch`]).
+    /// Turns its setting the other way. Per-pane switches (`GroupRows`, `FlatView`) have none:
+    /// the folder/pane shown changes instead ([`Explorer::flip_view_switch`]).
     pub(super) const fn flip(self, s: &mut Settings) {
         match self {
-            Self::GroupRows => {}
+            Self::GroupRows | Self::FlatView => {}
             Self::DetailsTree => s.details_tree = !s.details_tree,
             Self::ShowHidden => s.show_hidden = !s.show_hidden,
             Self::ShowExtensions => s.show_extensions = !s.show_extensions,
+            Self::HideGridNames => s.hide_grid_names = !s.hide_grid_names,
+            Self::RowStripes => s.row_stripes = !s.row_stripes,
         }
     }
 }
 
 impl Explorer {
-    /// A view options switch was flipped: its setting, for every tab, or the grouping of the
-    /// folder shown (#478).
+    /// A view options switch was flipped: its setting, for every tab, or the grouping/flat view
+    /// of the folder shown (#478).
     pub(super) fn flip_view_switch(&mut self, switch: ViewSwitch, cx: &mut Context<Self>) {
         match switch {
             ViewSwitch::GroupRows => self.toggle_grouping(cx),
+            ViewSwitch::FlatView => self.toggle_flat_view(cx),
             _ => change(cx, |s| switch.flip(s)),
         }
     }
