@@ -248,33 +248,101 @@ fn reveal_card(scroll: &ScrollHandle, card: Bounds<Pixels>, window: &mut Window)
 pub(crate) const RECENT_MAX: usize = 10;
 /// Content column width; centered on wide windows like Settings.
 fn page_max_w() -> gpui::Pixels {
-    crate::theme::scaled_px(1000.)
+    crate::theme::scaled_px(1080.)
 }
-/// Quick access card size.
-fn quick_w() -> gpui::Pixels {
-    crate::theme::scaled_px(132.)
+/// Compact Glint-style horizontal quick-access tile minimum width & height.
+fn quick_min_w() -> gpui::Pixels {
+    crate::theme::scaled_px(164.)
 }
 fn quick_h() -> gpui::Pixels {
-    crate::theme::scaled_px(88.)
+    crate::theme::scaled_px(48.)
 }
-/// Drive and network card size.
-fn place_w() -> gpui::Pixels {
-    crate::theme::scaled_px(260.)
+/// Drive tile minimum width & height.
+fn drive_min_w() -> gpui::Pixels {
+    crate::theme::scaled_px(256.)
 }
-fn place_h() -> gpui::Pixels {
-    crate::theme::scaled_px(72.)
+fn drive_h() -> gpui::Pixels {
+    crate::theme::scaled_px(76.)
 }
-/// Large icons on the cards.
+/// Compact network tile minimum width & height.
+fn net_min_w() -> gpui::Pixels {
+    crate::theme::scaled_px(216.)
+}
+fn net_h() -> gpui::Pixels {
+    crate::theme::scaled_px(44.)
+}
+/// Grid gap between tiles.
+fn grid_gap() -> gpui::Pixels {
+    theme::s_12()
+}
+/// Large icons on drive cards.
 pub(crate) fn card_icon() -> gpui::Pixels {
-    crate::theme::scaled_px(32.)
+    crate::theme::scaled_px(28.)
+}
+/// Compact icon on horizontal favorite tiles.
+fn quick_icon() -> gpui::Pixels {
+    crate::theme::scaled_px(22.)
+}
+/// Compact icon on network tiles.
+fn net_icon() -> gpui::Pixels {
+    crate::theme::scaled_px(20.)
 }
 /// Drive usage bar thickness.
 fn usage_h() -> gpui::Pixels {
-    crate::theme::scaled_px(6.)
+    crate::theme::scaled_px(5.)
 }
-/// Recent file row height (name over folder).
+/// Recent file row height (borderless compact single/two-part row).
 fn recent_row_h() -> gpui::Pixels {
-    crate::theme::scaled_px(48.)
+    crate::theme::scaled_px(40.)
+}
+
+/// Computes an even tile width so as many columns of at least `min_w` as fit share `row_w`
+/// cleanly edge-to-edge (Glint `ThisPc` grid formula). Falls back to `min_w` before first paint.
+fn responsive_tile_w(row_w: Pixels, min_w: Pixels, gap: Pixels) -> Pixels {
+    let row = f32::from(row_w);
+    let min = f32::from(min_w);
+    let g = f32::from(gap);
+    if row <= min {
+        return min_w;
+    }
+    let cols = ((row + g) / (min + g)).floor().max(1.);
+    px(((row - g * (cols - 1.)) / cols).floor().max(min))
+}
+
+/// Aggregate capacity across all local drives with known space.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct StorageTotals {
+    used: u64,
+    free: u64,
+    capacity: u64,
+    percent: u32,
+}
+
+fn storage_totals(places: &[Place]) -> Option<StorageTotals> {
+    let mut free_sum = 0u64;
+    let mut cap_sum = 0u64;
+    for place in places {
+        if let PlaceKind::Drive {
+            remote: false,
+            space: Some((free, total)),
+        } = place.kind
+            && total > 0
+        {
+            free_sum = free_sum.saturating_add(free.min(total));
+            cap_sum = cap_sum.saturating_add(total);
+        }
+    }
+    if cap_sum == 0 {
+        return None;
+    }
+    let used = cap_sum.saturating_sub(free_sum);
+    let percent = ((used as f64 / cap_sum as f64) * 100.0).round() as u32;
+    Some(StorageTotals {
+        used,
+        free: free_sum,
+        capacity: cap_sum,
+        percent: percent.min(100),
+    })
 }
 /// A favorite as the sidebar shows it: folder, its name (a name of its own first) and icon.
 pub(crate) type Favorite = (PathBuf, String, Icon);
@@ -382,11 +450,15 @@ pub(crate) enum HomeEvent {
     Search { scope: Scope, text: String },
     /// The page with every part hidden asks for the setting that shows them (#1551).
     OpenSettings,
+    /// Quick action on a drive tile: open the interactive Disk Usage Treemap for `path`.
+    AnalyzeDiskUsage(PathBuf),
+    /// Quick action on a drive tile: open the Duplicate Finder for `path`.
+    FindDuplicates(PathBuf),
 }
 
 /// How much bigger a dragged card is drawn under the pointer: lifted off the grid, as the
 /// sidebar's tiles.
-const CARD_LIFT: f32 = 1.1;
+const CARD_LIFT: f32 = 1.06;
 
 /// A favorite card being dragged on Home to reorder the favorites.
 #[derive(Clone)]
@@ -394,6 +466,7 @@ pub(crate) struct DraggedCard {
     path: PathBuf,
     label: String,
     icon: Icon,
+    width: Pixels,
 }
 
 /// What follows the pointer: the card itself, a little bigger, with a soft shadow, held where it
@@ -409,10 +482,9 @@ impl Render for CardPreview {
         let body = div()
             .size_full()
             .flex()
-            .flex_col()
             .items_center()
-            .justify_center()
             .gap(theme::s_8() * lift)
+            .px(theme::s_12() * lift)
             .rounded(theme::r_8() * lift)
             // A drag preview: the overlay, lifted, no border.
             .bg(theme::overlay())
@@ -423,13 +495,13 @@ impl Render for CardPreview {
             .child(crate::assets::place_visual(
                 &self.card.path,
                 self.card.icon,
-                card_icon() * lift,
+                quick_icon() * lift,
                 theme::text_muted(),
             ))
             .child(
                 div()
-                    .max_w_full()
-                    .px(theme::s_8() * lift)
+                    .flex_1()
+                    .min_w_0()
                     .truncate()
                     .child(self.card.label.clone()),
             );
@@ -438,7 +510,7 @@ impl Render for CardPreview {
                 .absolute()
                 .left(-(self.grab.x * (lift - 1.)))
                 .top(-(self.grab.y * (lift - 1.)))
-                .w(quick_w() * lift)
+                .w(self.card.width * lift)
                 .h(quick_h() * lift)
                 .child(body),
         )
@@ -528,6 +600,10 @@ pub(crate) struct HomePage {
     said: Option<String>,
     /// Every part is hidden (as of the last frame): the page says so and offers the setting.
     nothing_shown: bool,
+    /// Measured inner width of the centered content column for Glint-style responsive auto-fill grids.
+    content_width: Rc<Cell<Pixels>>,
+    /// Session-only quick collapse toggles for `[Favorites, Drives, Network, Recent]`.
+    folded: [bool; 4],
 }
 
 impl EventEmitter<HomeEvent> for HomePage {}
@@ -684,6 +760,8 @@ impl HomePage {
             cards_origin: None,
             said: None,
             nothing_shown: false,
+            content_width: Rc::new(Cell::new(px(0.))),
+            folded: [false; 4],
         };
         this.reload(cx);
         this
@@ -905,16 +983,42 @@ impl HomePage {
         });
     }
 
+    const fn fold_index(part: HomePart) -> usize {
+        match part {
+            HomePart::Favorites => 0,
+            HomePart::Drives => 1,
+            HomePart::Network => 2,
+            HomePart::Recent => 3,
+        }
+    }
+
+    fn is_folded(&self, part: HomePart) -> bool {
+        self.folded[Self::fold_index(part)]
+    }
+
+    fn toggle_fold(&mut self, part: HomePart, cx: &mut Context<Self>) {
+        let ix = Self::fold_index(part);
+        self.folded[ix] = !self.folded[ix];
+        cx.notify();
+    }
+
     /// Section heading, the same for every section: a heading screen readers can jump to, as
-    /// Settings' are. A right click on it offers to hide `part`.
-    fn section(
+    /// Settings' are. Left click folds/unfolds the section in place; right click offers to hide
+    /// `part` permanently.
+    fn section_row(
+        &self,
         title: impl Into<SharedString>,
         part: HomePart,
+        trailing: Option<AnyElement>,
         cx: &mut Context<Self>,
-    ) -> impl IntoElement {
+    ) -> AnyElement {
         let title = title.into();
-        div()
+        let collapsed = self.is_folded(part);
+        let group = SharedString::from(format!("home-sec-grp-{}", part.key()));
+        let heading = div()
+            .id(SharedString::from(format!("home-section {title}")))
             .debug_selector(move || format!("home-section-{}", part.key()))
+            .group(group.clone())
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(move |_, e: &MouseDownEvent, _, cx| {
@@ -924,15 +1028,99 @@ impl HomePage {
                     });
                 }),
             )
-            .id(SharedString::from(format!("home-section {title}")))
+            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                this.toggle_fold(part, cx);
+            }))
             .a11y(gpui::Role::Heading, title.clone())
             .aria_level(2)
-            .pt(theme::s_24())
-            .pb(theme::s_8())
+            .flex()
+            .items_center()
+            .gap(theme::s_6())
             .px(theme::s_4())
-            .text_size(theme::fs_15())
+            .py(theme::s_2())
+            .rounded(theme::r_4())
+            .cursor_pointer()
+            .text_size(theme::fs_14())
             .font_weight(theme::FW_STRONG)
+            .text_color(theme::text())
             .child(title)
+            .child(
+                svg()
+                    .path(Icon::ChevronRight.path())
+                    .size(theme::icon_sm())
+                    .text_color(theme::text_subtle())
+                    .with_transformation(gpui::Transformation::rotate(gpui::percentage(
+                        if collapsed { 0. } else { 0.25 },
+                    )))
+                    .when(!collapsed, |s| {
+                        s.invisible().group_hover(group, gpui::Styled::visible)
+                    }),
+            );
+        div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .justify_between()
+            .gap(theme::s_8())
+            .pt(theme::s_20())
+            .pb(theme::s_8())
+            .child(heading)
+            .children(trailing)
+            .into_any_element()
+    }
+
+    /// Glint-style total storage summary pill shown beside the Drives heading.
+    fn render_storage_totals(places: &[Place]) -> Option<AnyElement> {
+        let totals = storage_totals(places)?;
+        let summary = t!(
+            "home.total_space",
+            used = format_size(totals.used),
+            total = format_size(totals.capacity)
+        )
+        .into_owned();
+        let free = t!("home.total_free", free = format_size(totals.free)).into_owned();
+        let pct_text = format!("{}%", totals.percent);
+        let high = totals.percent >= 90;
+        let a11y_text = format!("{summary}, {free}, {pct_text}");
+        Some(
+            div()
+                .id("home-storage-totals")
+                .a11y(gpui::Role::Group, a11y_text)
+                .flex()
+                .items_center()
+                .gap(theme::s_8())
+                .px(theme::s_12())
+                .py(theme::s_4())
+                .rounded(theme::R_FULL)
+                .bg(theme::card())
+                .border_1()
+                .border_color(theme::line())
+                .text_size(theme::fs_12())
+                .text_color(theme::text_muted())
+                .child(summary)
+                .child(div().text_color(theme::text_subtle()).child("·"))
+                .child(div().text_color(theme::tag_dot("green")).child(free))
+                .child(
+                    div()
+                        .px(theme::s_6())
+                        .py(px(1.))
+                        .rounded(theme::r_4())
+                        .bg(if high {
+                            theme::danger_surface()
+                        } else {
+                            theme::signal_tint()
+                        })
+                        .text_size(theme::fs_11())
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .text_color(if high {
+                            theme::danger()
+                        } else {
+                            theme::signal()
+                        })
+                        .child(pct_text),
+                )
+                .into_any_element(),
+        )
     }
 
     /// The page while every part is hidden (#1551): one line and the way to the setting, as the
@@ -1021,10 +1209,10 @@ impl HomePage {
                 .group(group.clone())
                 .h(recent_row_h())
                 .px(theme::s_12())
+                .rounded(theme::r_8())
                 .flex()
                 .items_center()
                 .gap(theme::s_12())
-                .when(ix > 0, |d| d.border_t_1().border_color(theme::line()))
                 .cursor(card_cursor())
                 .when(self.selected_recent.as_ref() == Some(&file.path), |d| {
                     d.bg(theme::selection())
@@ -1036,15 +1224,26 @@ impl HomePage {
                         .flex_1()
                         .min_w_0()
                         .flex()
-                        .flex_col()
-                        .child(div().truncate().child(name))
+                        .items_baseline()
+                        .gap(theme::s_8())
                         .child(
                             div()
                                 .truncate()
-                                .text_size(theme::fs_12())
-                                .text_color(theme::text_subtle())
-                                .child(folder),
-                        ),
+                                .text_size(theme::fs_13())
+                                .text_color(theme::text())
+                                .child(name),
+                        )
+                        .when(!folder.is_empty(), |d| {
+                            d.child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .truncate()
+                                    .text_size(theme::fs_12())
+                                    .text_color(theme::text_subtle())
+                                    .child(folder),
+                            )
+                        }),
                 )
                 .child(
                     div()
@@ -1133,14 +1332,11 @@ impl HomePage {
             )
             .into_any_element()
         });
+        // Glint-style calm borderless list directly on the page sheet (no heavy outer card box).
         div()
             .flex()
             .flex_col()
-            .rounded(theme::r_8())
-            .bg(theme::card())
-            .border_1()
-            .border_color(theme::line())
-            .overflow_hidden()
+            .gap(theme::s_2())
             .children(rows)
             .into_any_element()
     }
@@ -1225,6 +1421,7 @@ impl HomePage {
         path: &Path,
         label: &str,
         icon: Icon,
+        width: Pixels,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let dragged = self.cards.is_lifted(path) && cx.has_active_drag();
@@ -1232,6 +1429,7 @@ impl HomePage {
             path: path.to_path_buf(),
             label: label.to_owned(),
             icon,
+            width,
         };
         let card_id = format!("home-quick-{}", path.display());
         let selected = self.selected_card.as_deref() == Some(card_id.as_str());
@@ -1241,12 +1439,11 @@ impl HomePage {
             .id(SharedString::from(card_id.clone()))
             .relative()
             .a11y_lazy(gpui::Role::Button, || label.to_owned())
-            .w(quick_w())
+            .w(width)
             .h(quick_h())
+            .px(theme::s_12())
             .flex()
-            .flex_col()
             .items_center()
-            .justify_center()
             .gap(theme::s_8())
             .rounded(theme::r_8())
             .bg(card_bg(selected))
@@ -1256,18 +1453,19 @@ impl HomePage {
             .child(match self.favorite_images.get(path) {
                 // The folder's own icon from its desktop.ini, in its own colors.
                 Some(image) => gpui::img(Arc::clone(image))
-                    .size(card_icon())
+                    .size(quick_icon())
                     .flex_none()
                     .object_fit(gpui::ObjectFit::Contain)
                     .into_any_element(),
-                None => crate::assets::place_visual(path, icon, card_icon(), theme::text_muted()),
+                None => crate::assets::place_visual(path, icon, quick_icon(), theme::text_muted()),
             })
             .child(
                 div()
-                    .max_w_full()
-                    .px(theme::s_8())
+                    .flex_1()
+                    .min_w_0()
                     .truncate()
                     .text_size(theme::fs_13())
+                    .font_weight(gpui::FontWeight::MEDIUM)
                     .debug_selector({
                         let label = label.to_owned();
                         move || format!("home-favorite {label}")
@@ -1317,13 +1515,14 @@ impl HomePage {
         );
         // The cursor says how the card opens, over the hand of what drags to reorder.
         let card = crate::reorder::draggable(card, dragged).cursor(card_cursor());
-        self.quick_cell(ix, card, drag, cx)
+        self.quick_cell(ix, width, card, drag, cx)
     }
 
     /// The cell a favorite card sits in, which is what is dragged to reorder the favorites.
     fn quick_cell(
         &self,
         ix: usize,
+        width: Pixels,
         card: Stateful<Div>,
         drag: DraggedCard,
         cx: &mut Context<Self>,
@@ -1335,7 +1534,7 @@ impl HomePage {
         // (which threw reorders off).
         div()
             .id(("home-quick-cell", ix))
-            .w(quick_w())
+            .w(width)
             .h(quick_h())
             .child(self.cards.item(key.clone(), card.into_any_element()))
             .on_drag(drag, move |card, grab, _, cx| {
@@ -1366,15 +1565,19 @@ impl HomePage {
             .into_any_element()
     }
 
-    /// Drive, network location or Recycle Bin card: large icon, name, and for drives a usage bar
-    /// with free space.
+    /// Glint-style drive or Recycle Bin tile: icon, name + `%` badge, slim capacity bar, free
+    /// space, and hover-revealed quick actions (Disk Usage Treemap & Duplicate Finder).
+    #[expect(
+        clippy::too_many_lines,
+        reason = "drive tile layout kept inline for readability"
+    )]
     fn place_card(
         id: (&'static str, usize),
         selected: bool,
         icon: Icon,
         label: CardName,
-        detail: Option<String>,
         space: Option<(u64, u64)>,
+        width: Pixels,
         event: HomeEvent,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
@@ -1386,20 +1589,15 @@ impl HomePage {
             HomeEvent::OpenFolder(path) => Some(path.clone()),
             _ => None,
         };
-        let new_tab = match &event {
-            HomeEvent::OpenFolder(path) => Some(path.clone()),
-            _ => None,
-        };
-        let detail = space
-            .map(|(free, total)| {
-                t!(
-                    "home.space",
-                    free = format_size(free),
-                    total = format_size(total)
-                )
-                .into_owned()
-            })
-            .or(detail);
+        let new_tab = menu_path.clone();
+        let detail = space.map(|(free, total)| {
+            t!(
+                "home.space",
+                free = format_size(free),
+                total = format_size(total)
+            )
+            .into_owned()
+        });
         let used = space.map(|(free, total)| {
             if total == 0 {
                 0.
@@ -1407,6 +1605,12 @@ impl HomePage {
                 1. - free as f32 / total as f32
             }
         });
+        let percent = used.map(|u| (u.clamp(0., 1.) * 100.).round() as u32);
+        let group = SharedString::from(format!("home-drv-grp-{}-{}", id.0, id.1));
+        let quick_actions = menu_path
+            .as_ref()
+            .filter(|_| space.is_some_and(|(_, total)| total > 0))
+            .map(|root| Self::drive_quick_actions(id.1, root, &group, cx));
         // A locked BitLocker drive wears a lock (#623).
         let visual = match (&menu_path, icon) {
             (Some(root), Icon::Drive) => {
@@ -1419,12 +1623,13 @@ impl HomePage {
         };
         let card = div()
             .id(id)
+            .group(group)
             .a11y_lazy(gpui::Role::Button, || {
                 crate::a11y::item_label(&text, &[detail.as_deref().unwrap_or_default()])
             })
-            .w(place_w())
-            .h(place_h())
-            .px(theme::s_16())
+            .w(width)
+            .h(drive_h())
+            .px(theme::s_12())
             .flex()
             .items_center()
             .gap(theme::s_12())
@@ -1442,15 +1647,44 @@ impl HomePage {
                     .flex()
                     .flex_col()
                     .gap(theme::s_4())
-                    .child(card_label(label))
-                    .children(used.map(usage_bar))
-                    .children(detail.map(|d| {
+                    .child(
                         div()
-                            .truncate()
-                            .text_size(theme::fs_12())
-                            .text_color(theme::text_subtle())
-                            .child(d)
-                    })),
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .gap(theme::s_6())
+                            .child(div().flex_1().min_w_0().child(card_label(label)))
+                            .children(percent.map(|pct| {
+                                div()
+                                    .flex_none()
+                                    .text_size(theme::fs_11())
+                                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                                    .text_color(if pct >= 90 {
+                                        theme::danger()
+                                    } else {
+                                        theme::text_subtle()
+                                    })
+                                    .child(format!("{pct}%"))
+                            })),
+                    )
+                    .children(used.map(usage_bar))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .gap(theme::s_6())
+                            .children(detail.map(|d| {
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .truncate()
+                                    .text_size(theme::fs_12())
+                                    .text_color(theme::text_subtle())
+                                    .child(d)
+                            }))
+                            .children(quick_actions),
+                    ),
             );
         Self::card_actions(card, card_key(id), event, new_tab, cx).when_some(
             menu_path,
@@ -1467,6 +1701,138 @@ impl HomePage {
                     }),
                 )
             },
+        )
+    }
+
+    /// Hover-revealed Disk Usage Treemap and Duplicate Finder buttons on a local drive tile.
+    fn drive_quick_actions(
+        ix: usize,
+        root: &Path,
+        group: &SharedString,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let usage_path = root.to_path_buf();
+        let dedup_path = root.to_path_buf();
+        let action = |id: (&'static str, usize), icon: Icon, tip: String, event: HomeEvent| {
+            div()
+                .id(id)
+                .a11y_button(tip.clone())
+                .size(theme::scaled_px(22.))
+                .flex()
+                .flex_none()
+                .items_center()
+                .justify_center()
+                .rounded(theme::r_4())
+                .cursor_pointer()
+                .hover(|s| s.bg(theme::wash_strong()))
+                .child(
+                    svg()
+                        .path(icon.path())
+                        .size(theme::icon_sm())
+                        .text_color(theme::text_muted()),
+                )
+                .tooltip(crate::workspace::tooltip(tip))
+                .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
+                    cx.stop_propagation();
+                    cx.emit(event.clone());
+                }))
+        };
+        div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(theme::s_2())
+            .invisible()
+            .group_hover(group.clone(), gpui::Styled::visible)
+            .child(action(
+                ("home-drive-usage", ix),
+                Icon::Drive,
+                t!("disk_usage.analyze_here").into_owned(),
+                HomeEvent::AnalyzeDiskUsage(usage_path),
+            ))
+            .child(action(
+                ("home-drive-dedup", ix),
+                Icon::Copy,
+                t!("dedup.find_here").into_owned(),
+                HomeEvent::FindDuplicates(dedup_path),
+            ))
+            .into_any_element()
+    }
+
+    /// Compact horizontal network tile (`44 px` tall instead of a half-empty `72 px` drive card).
+    fn network_tile(
+        id: (&'static str, usize),
+        selected: bool,
+        label: CardName,
+        detail: Option<String>,
+        path: PathBuf,
+        width: Pixels,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let text = match &label {
+            CardName::Text(text) => text.clone(),
+            CardName::Editing(_) => String::new(),
+        };
+        let visual =
+            crate::assets::place_visual(&path, Icon::NetDrive, net_icon(), theme::text_muted());
+        let menu_path = path.clone();
+        let card = div()
+            .id(id)
+            .a11y_lazy(gpui::Role::Button, || {
+                crate::a11y::item_label(&text, &[detail.as_deref().unwrap_or_default()])
+            })
+            .w(width)
+            .h(net_h())
+            .px(theme::s_12())
+            .flex()
+            .items_center()
+            .gap(theme::s_8())
+            .rounded(theme::r_8())
+            .bg(if selected {
+                theme::list_selection(true)
+            } else {
+                theme::card()
+            })
+            .border_1()
+            .border_color(theme::line())
+            .cursor(card_cursor())
+            .when(!selected, |d| d.hover(|s| s.bg(theme::wash())))
+            .child(visual)
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .items_baseline()
+                    .gap(theme::s_6())
+                    .child(div().min_w_0().child(card_label(label)))
+                    .children(detail.map(|d| {
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .text_size(theme::fs_11())
+                            .text_color(theme::text_subtle())
+                            .child(d)
+                    })),
+            );
+        Self::card_actions(
+            card,
+            card_key(id),
+            HomeEvent::OpenFolder(path.clone()),
+            Some(path),
+            cx,
+        )
+        .on_mouse_down(
+            MouseButton::Right,
+            cx.listener(move |_, e: &MouseDownEvent, _, cx| {
+                cx.emit(HomeEvent::Menu {
+                    of: MenuOf::Place,
+                    path: menu_path.clone(),
+                    position: e.position,
+                    by_key: false,
+                });
+            }),
         )
     }
 }
@@ -1878,11 +2244,19 @@ impl Render for HomePage {
         };
         let show_recent = self.show_recent && recent_wanted;
         self.nothing_shown = !(favorites_shown || drives_shown || network_shown || show_recent);
-        let quick: Vec<AnyElement> = if favorites_shown {
+        let gap = grid_gap();
+        let row_w = self.content_width.get();
+        let quick_w = responsive_tile_w(row_w, quick_min_w(), gap);
+        let drive_w = responsive_tile_w(row_w, drive_min_w(), gap);
+        let net_w = responsive_tile_w(row_w, net_min_w(), gap);
+
+        let quick: Vec<AnyElement> = if favorites_shown && !self.is_folded(HomePart::Favorites) {
             self.favorites
                 .iter()
                 .enumerate()
-                .map(|(ix, (path, label, icon))| self.quick_card(ix, path, label, *icon, cx))
+                .map(|(ix, (path, label, icon))| {
+                    self.quick_card(ix, path, label, *icon, quick_w, cx)
+                })
                 .collect()
         } else {
             Vec::new()
@@ -1892,46 +2266,52 @@ impl Render for HomePage {
         // This PC (#387). Collapsed is not hidden.
         let network_hidden = !network_shown;
         let places = Arc::clone(&self.places);
-        let mut drives: Vec<AnyElement> = places
-            .iter()
-            .filter(|_| drives_shown)
-            .filter_map(|p| drive_card_space(p, network_hidden).map(|space| (p, space)))
-            .enumerate()
-            .map(|(ix, (p, space))| {
-                let id = ("home-drive", ix);
-                let path = p.path.clone();
-                // The sidebar's icon and name for a phone.
-                let icon = if p.kind == PlaceKind::Phone {
-                    Icon::Phone
-                } else {
-                    Icon::Drive
-                };
-                let card = Self::place_card(
-                    id,
-                    self.card_picked(id),
-                    icon,
-                    CardName::Text(p.label.clone()),
-                    None,
-                    space,
-                    HomeEvent::OpenFolder(p.path.clone()),
-                    cx,
-                );
-                self.key_spot(
-                    card,
-                    || {
-                        KeySpot::new(
-                            Spot::Card(card_key(id)),
-                            Section::Drives,
-                            Open::Event(HomeEvent::OpenFolder(path.clone())),
-                            Some((MenuOf::Place, path)),
-                        )
-                    },
-                    cx,
-                )
-                .into_any_element()
-            })
-            .collect();
-        if drives_shown && !SettingsStore::global(cx).read(cx).settings.recycle_pinned {
+        let mut drives: Vec<AnyElement> = if drives_shown && !self.is_folded(HomePart::Drives) {
+            places
+                .iter()
+                .filter_map(|p| drive_card_space(p, network_hidden).map(|space| (p, space)))
+                .enumerate()
+                .map(|(ix, (p, space))| {
+                    let id = ("home-drive", ix);
+                    let path = p.path.clone();
+                    // The sidebar's icon and name for a phone.
+                    let icon = if p.kind == PlaceKind::Phone {
+                        Icon::Phone
+                    } else {
+                        Icon::Drive
+                    };
+                    let card = Self::place_card(
+                        id,
+                        self.card_picked(id),
+                        icon,
+                        CardName::Text(p.label.clone()),
+                        space,
+                        drive_w,
+                        HomeEvent::OpenFolder(p.path.clone()),
+                        cx,
+                    );
+                    self.key_spot(
+                        card,
+                        || {
+                            KeySpot::new(
+                                Spot::Card(card_key(id)),
+                                Section::Drives,
+                                Open::Event(HomeEvent::OpenFolder(path.clone())),
+                                Some((MenuOf::Place, path)),
+                            )
+                        },
+                        cx,
+                    )
+                    .into_any_element()
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+        if drives_shown
+            && !self.is_folded(HomePart::Drives)
+            && !SettingsStore::global(cx).read(cx).settings.recycle_pinned
+        {
             let id = ("home-recycle", 0);
             let card = Self::place_card(
                 id,
@@ -1939,7 +2319,7 @@ impl Render for HomePage {
                 Icon::Trash,
                 CardName::Text(t!("recycle.title").into_owned()),
                 None,
-                None,
+                drive_w,
                 HomeEvent::OpenRecycle,
                 cx,
             );
@@ -1958,7 +2338,7 @@ impl Render for HomePage {
             drives.push(card.into_any_element());
         }
         // Network: mapped drives and recently opened shares
-        let mut net: Vec<(String, PathBuf)> = self
+        let mut net_items: Vec<(String, PathBuf)> = self
             .places
             .iter()
             .filter(|p| !network_hidden && matches!(p.kind, PlaceKind::Drive { remote: true, .. }))
@@ -1970,51 +2350,72 @@ impl Render for HomePage {
             })
             .collect();
         for share in self.shares.iter().filter(|_| !network_hidden) {
-            if !net.iter().any(|(_, p)| arke_core::path::same(p, share)) {
+            if !net_items
+                .iter()
+                .any(|(_, p)| arke_core::path::same(p, share))
+            {
                 let label = crate::place_names::shown_name(&self.names, share)
                     .unwrap_or_else(|| share.display().to_string());
-                net.push((label, share.clone()));
+                net_items.push((label, share.clone()));
             }
         }
-        let net: Vec<AnyElement> = net
-            .into_iter()
-            .enumerate()
-            .map(|(ix, (label, path))| {
-                // The path under the name, unless the name already is the path, or it is a
-                // mapped drive's `Z:\`, whose letter the name already ends with.
-                let detail = (label != path.display().to_string()
-                    && crate::place_names::drive_letter(&path).is_none())
-                .then(|| path.display().to_string());
-                let id = ("home-net", ix);
-                let card = Self::place_card(
-                    id,
-                    self.card_picked(id),
-                    Icon::NetDrive,
-                    self.card_name(&path, label),
-                    detail,
-                    None,
-                    HomeEvent::OpenFolder(path.clone()),
-                    cx,
-                );
-                self.key_spot(
-                    card,
-                    || {
-                        KeySpot::new(
-                            Spot::Card(card_key(id)),
-                            Section::Network,
-                            Open::Event(HomeEvent::OpenFolder(path.clone())),
-                            Some((MenuOf::Place, path)),
-                        )
-                    },
-                    cx,
-                )
-                .into_any_element()
-            })
-            .collect();
-        let cards =
-            |items: Vec<AnyElement>| div().flex().flex_wrap().gap(theme::s_12()).children(items);
-        let has_quick = !quick.is_empty();
-        let has_net = !net.is_empty();
+        let has_net = !net_items.is_empty();
+        let net: Vec<AnyElement> = if self.is_folded(HomePart::Network) {
+            Vec::new()
+        } else {
+            net_items
+                .into_iter()
+                .enumerate()
+                .map(|(ix, (label, path))| {
+                    // The path under the name, unless the name already is the path, or it is a
+                    // mapped drive's `Z:\`, whose letter the name already ends with.
+                    let detail = (label != path.display().to_string()
+                        && crate::place_names::drive_letter(&path).is_none())
+                    .then(|| path.display().to_string());
+                    let id = ("home-net", ix);
+                    let card = Self::network_tile(
+                        id,
+                        self.card_picked(id),
+                        self.card_name(&path, label),
+                        detail,
+                        path.clone(),
+                        net_w,
+                        cx,
+                    );
+                    self.key_spot(
+                        card,
+                        || {
+                            KeySpot::new(
+                                Spot::Card(card_key(id)),
+                                Section::Network,
+                                Open::Event(HomeEvent::OpenFolder(path.clone())),
+                                Some((MenuOf::Place, path)),
+                            )
+                        },
+                        cx,
+                    )
+                    .into_any_element()
+                })
+                .collect()
+        };
+        let cards = |items: Vec<AnyElement>| div().flex().flex_wrap().gap(gap).children(items);
+        let has_quick = favorites_shown && !self.favorites.is_empty();
+        let storage_pill = Self::render_storage_totals(&places);
+        let width_cell = Rc::clone(&self.content_width);
+        let entity_id = cx.entity_id();
+        let measure_width = canvas(
+            move |bounds, window, _| {
+                let prev = width_cell.get();
+                let measured = bounds.size.width;
+                if (f32::from(measured) - f32::from(prev)).abs() > 1. {
+                    width_cell.set(measured);
+                    window.on_next_frame(move |_, cx| cx.notify(entity_id));
+                }
+            },
+            |_, (), _, _| {},
+        )
+        .w_full()
+        .h(px(0.));
         let page = div()
             .id("home-scroll")
             .key_context(CONTEXT)
@@ -2068,23 +2469,41 @@ impl Render for HomePage {
                             .max_w(page_max_w())
                             .flex()
                             .flex_col()
+                            .child(measure_width)
                             // No heading: the path bar above the page already says "Home" (#479).
                             .when(has_quick, |d| {
                                 let title = t!("sidebar.favorites");
-                                d.child(Self::section(title, HomePart::Favorites, cx))
-                                    .child(cards(quick))
+                                d.child(self.section_row(title, HomePart::Favorites, None, cx))
+                                    .when(!quick.is_empty(), |d| d.child(cards(quick)))
                             })
                             .when(drives_shown, |d| {
-                                d.child(Self::section(t!("home.drives"), HomePart::Drives, cx))
-                                    .child(cards(drives))
+                                d.child(self.section_row(
+                                    t!("home.drives"),
+                                    HomePart::Drives,
+                                    storage_pill,
+                                    cx,
+                                ))
+                                .when(!drives.is_empty(), |d| d.child(cards(drives)))
                             })
                             .when(has_net, |d| {
-                                d.child(Self::section(t!("home.network"), HomePart::Network, cx))
-                                    .child(cards(net))
+                                d.child(self.section_row(
+                                    t!("home.network"),
+                                    HomePart::Network,
+                                    None,
+                                    cx,
+                                ))
+                                .when(!net.is_empty(), |d| d.child(cards(net)))
                             })
                             .when(show_recent, |d| {
-                                d.child(Self::section(t!("home.recent"), HomePart::Recent, cx))
-                                    .child(self.render_recent(cx))
+                                d.child(self.section_row(
+                                    t!("home.recent"),
+                                    HomePart::Recent,
+                                    None,
+                                    cx,
+                                ))
+                                .when(!self.is_folded(HomePart::Recent), |d| {
+                                    d.child(self.render_recent(cx))
+                                })
                             })
                             .when(self.nothing_shown, |d| d.child(Self::render_nothing(cx))),
                     ),
@@ -2262,5 +2681,51 @@ mod tests {
             r"\\nas\team › … › 2026 › Meeting"
         );
         assert_eq!(short(r"D:\a"), r"D:\ › a");
+    }
+
+    #[test]
+    fn responsive_tile_width_balances_columns_and_falls_back_before_measure() {
+        // Before first paint (width = 0), fall back cleanly to min_w.
+        assert_eq!(responsive_tile_w(px(0.), px(164.), px(10.)), px(164.));
+        // 860px with min 164px and gap 10px fits 5 columns: (860 - 40) / 5 = 164px.
+        assert_eq!(responsive_tile_w(px(860.), px(164.), px(10.)), px(164.));
+        // 1000px with min 256px and gap 10px fits 3 columns: floor((1000 - 20) / 3) = 326px.
+        assert_eq!(responsive_tile_w(px(1000.), px(256.), px(10.)), px(326.));
+    }
+
+    #[test]
+    fn storage_totals_sums_only_local_drives_with_known_capacity() {
+        let places = vec![
+            place(
+                "Local Disk (C:)",
+                r"C:\",
+                PlaceKind::Drive {
+                    remote: false,
+                    space: Some((400, 1_000)),
+                },
+            ),
+            place(
+                "Data (D:)",
+                r"D:\",
+                PlaceKind::Drive {
+                    remote: false,
+                    space: Some((600, 1_000)),
+                },
+            ),
+            // Remote share must not be counted in local total.
+            place(
+                "NAS (Z:)",
+                r"Z:\",
+                PlaceKind::Drive {
+                    remote: true,
+                    space: Some((500, 5_000)),
+                },
+            ),
+        ];
+        let totals = storage_totals(&places).expect("local drives should produce totals");
+        assert_eq!(totals.capacity, 2_000);
+        assert_eq!(totals.free, 1_000);
+        assert_eq!(totals.used, 1_000);
+        assert_eq!(totals.percent, 50);
     }
 }

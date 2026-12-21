@@ -431,6 +431,14 @@ impl Workspace {
                 self.open_settings_for_home(window, cx);
                 return;
             }
+            HomeEvent::AnalyzeDiskUsage(path) => {
+                self.open_disk_usage_page(path.clone(), false, window, cx);
+                return;
+            }
+            HomeEvent::FindDuplicates(path) => {
+                self.open_dedup_page(path.clone(), false, window, cx);
+                return;
+            }
             _ => {}
         }
         self.run_home_event(event, window, cx);
@@ -469,6 +477,8 @@ impl Workspace {
             | HomeEvent::RenameFavorite(_)
             | HomeEvent::MoveFavorite { .. }
             | HomeEvent::OpenSettings
+            | HomeEvent::AnalyzeDiskUsage(_)
+            | HomeEvent::FindDuplicates(_)
             | HomeEvent::Search { .. } => {}
             HomeEvent::Reveal(path) => {
                 let Some((parent, name)) = arke_core::path::folder_and_name(path) else {
@@ -520,6 +530,8 @@ impl Workspace {
             | HomeEvent::RenameFavorite(_)
             | HomeEvent::MoveFavorite { .. }
             | HomeEvent::OpenSettings
+            | HomeEvent::AnalyzeDiskUsage(_)
+            | HomeEvent::FindDuplicates(_)
             | HomeEvent::Search { .. } => {
                 return false;
             }
