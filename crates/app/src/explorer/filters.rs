@@ -108,7 +108,9 @@ pub(super) struct ListFilter {
 impl ListFilter {
     /// No filter: the result goes, and a running filter or content search stops.
     pub(super) fn clear(&mut self) {
-        self.result = None;
+        if let Some(old) = self.result.take() {
+            super::let_go::drop_list(old.entries);
+        }
         self.inflight = None;
         self.task = None;
         self.content = None;

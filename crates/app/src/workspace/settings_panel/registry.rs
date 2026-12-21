@@ -1466,6 +1466,15 @@ pub(super) static ROWS: &[Row] = &[
     )
     .holds(plain!(external_copy, |s| command_words(&s.external_copy))),
     Row::new(
+        (P::Integration, G::Programs, 22),
+        "sync-catalog-ads",
+        "catalog.sync_ads",
+        files::sync_catalog_ads,
+    )
+    .when(|_| cfg!(windows))
+    .words(&["ntfs", "ads", "streams", "tags", "notes", "metadata"])
+    .holds(on_off!(sync_catalog_ads)),
+    Row::new(
         (P::Integration, G::Programs, 25),
         "preview-plugins",
         "preview_plugins.title",

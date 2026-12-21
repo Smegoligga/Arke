@@ -60,6 +60,7 @@ mod icons;
 mod late_files;
 mod layout;
 mod length;
+pub(crate) mod let_go;
 mod list_ime;
 mod localized_names;
 mod markdown_view;
@@ -71,6 +72,7 @@ mod packed;
 mod paste_data;
 mod path_bar;
 mod path_edit;
+mod peek;
 mod picker;
 pub(crate) use picker::{PickerFilter, PickerMode};
 pub(crate) mod photos;
@@ -770,6 +772,14 @@ pub(crate) enum ExplorerEvent {
     OpenDedupPage {
         root: PathBuf,
     },
+    /// Open the interactive Disk Usage Treemap page rooted at `root`.
+    OpenDiskUsagePage {
+        root: PathBuf,
+    },
+    /// Open the "Check locking apps" inspector modal for `path`.
+    CheckLocks {
+        path: PathBuf,
+    },
     /// Split or unsplit the current tab.
     ToggleSplit,
     /// This pane was clicked (becomes the active side in dual pane).
@@ -1330,6 +1340,8 @@ pub(crate) struct Explorer {
     loading_task: Option<Task<()>>,
     /// Watcher changes too many for the UI thread in a large folder, merged in the background
     delta_merge: Option<DeltaMerge>,
+    /// Quiet-lane hover read-ahead cache for local subfolders (`peek.rs`).
+    peek: peek::HoverPeek,
     _event_loop: Task<()>,
     _subscriptions: Vec<Subscription>,
 }
@@ -1680,6 +1692,7 @@ impl Explorer {
             bench,
             loading_task: None,
             delta_merge: None,
+            peek: peek::HoverPeek::default(),
             _event_loop: event_loop,
             _subscriptions: subscriptions,
         };

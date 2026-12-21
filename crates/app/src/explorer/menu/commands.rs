@@ -416,7 +416,9 @@ impl Explorer {
             | C::EditNote
             | C::AddToCollection(_)
             | C::NewCollection
-            | C::FindDuplicates => self.run_catalog_command(command, targets, cx),
+            | C::FindDuplicates
+            | C::AnalyzeDiskUsage
+            | C::CheckLocks => self.run_catalog_command(command, targets, cx),
         }
         cx.notify();
     }

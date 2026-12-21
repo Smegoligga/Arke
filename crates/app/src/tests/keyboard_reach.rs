@@ -682,6 +682,10 @@ const NOT_SURFACES: &[(&str, &str)] = &[
         "batch rename modal driven by focused rule TextInputs with live preview, Enter to apply and Esc to dismiss",
     ),
     (
+        "dialog:locks-inspector-modal",
+        "async file-lock inspector dialog with DialogButtons (Refresh/Copy/Close) and Esc dismissal",
+    ),
+    (
         "list:explorer/columns.rs",
         "the column view's folders above the current one: the pointer and screen readers go to \
          them, and Left goes up into each, where it is the current list",

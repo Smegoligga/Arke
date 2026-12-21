@@ -19,6 +19,7 @@
         reason = "a failing test should stop right there"
     )
 )]
+pub mod ads;
 pub mod disc;
 pub mod env_sync;
 pub mod error;

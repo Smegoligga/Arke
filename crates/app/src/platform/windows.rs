@@ -1004,6 +1004,14 @@ fn handler_string(path: &Path, what: windows::Win32::UI::Shell::ASSOCSTR) -> Opt
 }
 
 impl Shell for WinShell {
+    fn file_holders(&self, path: &Path) -> Vec<crate::shell::Holder> {
+        debug_assert!(
+            !arke_core::fs::is_ui_thread(),
+            "file_holders must not run on the UI thread"
+        );
+        arke_platform::windows::inuse::holders(path)
+    }
+
     fn quick_access_pinned(&self) -> Option<Vec<PathBuf>> {
         quick_access::read_pins()
     }

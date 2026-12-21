@@ -299,10 +299,15 @@ impl CatalogStore {
     }
 
     pub(crate) fn delete_tag(&mut self, id: TagId, cx: &mut Context<Self>) -> bool {
-        self.mutate(cx, |d| {
+        let affected = self.data.items_with_tag(id);
+        let changed = self.mutate(cx, |d| {
             let changed = d.delete_tag(id);
             (changed, changed)
-        })
+        });
+        if changed {
+            self.mirror_ads(&affected, cx);
+        }
+        changed
     }
 
     /// Adds tag `id` to every path in `paths` (never removes); returns count newly tagged.
@@ -315,7 +320,7 @@ impl CatalogStore {
         if paths.is_empty() {
             return 0;
         }
-        self.mutate(cx, |d| {
+        let added = self.mutate(cx, |d| {
             let mut added = 0;
             for p in paths {
                 if d.add_tag(p, id) {
@@ -323,7 +328,11 @@ impl CatalogStore {
                 }
             }
             (added > 0, added)
-        })
+        });
+        if added > 0 {
+            self.mirror_ads(paths, cx);
+        }
+        added
     }
 
     /// Toggles `id` across `paths`: if every path already has `id`, removes it from all; otherwise
@@ -338,7 +347,7 @@ impl CatalogStore {
             return false;
         }
         let all_have = paths.iter().all(|p| self.data.has_tag(p, id));
-        self.mutate(cx, |d| {
+        let applied = self.mutate(cx, |d| {
             let mut changed = false;
             for p in paths {
                 if all_have {
@@ -348,7 +357,9 @@ impl CatalogStore {
                 }
             }
             (changed, !all_have)
-        })
+        });
+        self.mirror_ads(paths, cx);
+        applied
     }
 
     pub(crate) fn remove_tag_from(
@@ -357,13 +368,17 @@ impl CatalogStore {
         id: TagId,
         cx: &mut Context<Self>,
     ) -> bool {
-        self.mutate(cx, |d| {
+        let changed = self.mutate(cx, |d| {
             let mut changed = false;
             for p in paths {
                 changed |= d.remove_tag(p, id);
             }
             (changed, changed)
-        })
+        });
+        if changed {
+            self.mirror_ads(paths, cx);
+        }
+        changed
     }
 
     // ───────────────────────── Notes ─────────────────────────
@@ -374,10 +389,70 @@ impl CatalogStore {
         note: Option<&str>,
         cx: &mut Context<Self>,
     ) -> bool {
-        self.mutate(cx, |d| {
+        let changed = self.mutate(cx, |d| {
             let changed = d.set_note(path, note);
             (changed, changed)
+        });
+        if changed {
+            self.mirror_ads(&[path.to_path_buf()], cx);
+        }
+        changed
+    }
+
+    /// Imports tags and note recovered from NTFS Alternate Data Streams into the catalog for
+    /// `path` (creating any missing tag definitions automatically). Never triggers an ADS write
+    /// back because the streams already match disk.
+    pub(crate) fn import_from_ads(
+        &mut self,
+        path: &Path,
+        streams: &arke_platform::ads::CatalogStreams,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if streams.is_empty() {
+            return false;
+        }
+        self.mutate(cx, |d| {
+            let mut changed = false;
+            for tag_name in &streams.tags {
+                let id = d
+                    .tags
+                    .iter()
+                    .find(|t| t.name.eq_ignore_ascii_case(tag_name))
+                    .map(|t| t.id)
+                    .or_else(|| d.create_tag(tag_name, TagColor::Blue).map(|t| t.id));
+                if let Some(id) = id {
+                    changed |= d.add_tag(path, id);
+                }
+            }
+            if let Some(note) = streams.note.as_deref()
+                && d.note_for(path).is_none()
+            {
+                changed |= d.set_note(path, Some(note));
+            }
+            (changed, changed)
         })
+    }
+
+    fn mirror_ads(&self, paths: &[PathBuf], cx: &App) {
+        // Skip disk writes for in-memory test stores (`self.path.is_none()`).
+        if self.path.is_none() {
+            return;
+        }
+        let enabled = crate::settings::SettingsStore::try_global(cx)
+            .is_some_and(|s| s.read(cx).settings.sync_catalog_ads);
+        if !enabled {
+            return;
+        }
+        for path in paths {
+            let tags: Vec<String> = self
+                .data
+                .tags_for(path)
+                .into_iter()
+                .map(|t| t.name)
+                .collect();
+            let note = self.data.note_for(path).map(ToOwned::to_owned);
+            crate::catalog_ads::sync_if_enabled(path.clone(), tags, note, true);
+        }
     }
 
     // ───────────────────────── Collections ─────────────────────────

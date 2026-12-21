@@ -231,6 +231,12 @@ pub(crate) static COMMANDS: &[Command] = &[
     // does Arke; it is in the palette and can be given one in Settings.
     command!("go_home", WORKSPACE, [], crate::workspace::GoHome),
     command!(
+        "open_disk_usage",
+        WORKSPACE,
+        [],
+        crate::workspace::OpenDiskUsage
+    ),
+    command!(
         "go_back",
         EXPLORER_PAGES,
         ["alt-left"],

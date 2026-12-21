@@ -1589,6 +1589,18 @@ const SHARED_STATE: &[(&str, &str)] = &[
         "explorer/preview/plugins.rs POOL",
         "out-of-process preview plugin workers, touched only on background preview threads",
     ),
+    (
+        "catalog_ads.rs SYNC_TX",
+        "bounded channel to the single NTFS ADS mirroring worker thread; never drawn from by views",
+    ),
+    (
+        "explorer/let_go.rs CHUTE",
+        "bounded channel to the single background disposal worker thread; never drawn from by views",
+    ),
+    (
+        "explorer/peek.rs WORKER",
+        "channel to the single quiet-lane hover read-ahead worker thread; never drawn from by views",
+    ),
 ];
 
 /// Every static in the app's code outside tests that can change at run time (interior

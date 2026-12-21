@@ -136,3 +136,12 @@ SOFTWARE.
 
 No code was copied. They were only read to understand list virtualization and file watching;
 Arke's implementation is independent.
+
+## Glint (MIT): design reference
+
+The quiet-lane hover read-ahead (`explorer/peek.rs`), off-UI-thread disposal (`explorer/let_go.rs`),
+on-demand lock inspector UI (`workspace/locks_modal.rs`), interactive Disk Usage Treemap
+(`workspace/disk_usage_page.rs`), and timestamp-preserving NTFS Alternate Data Stream mirroring
+(`platform/windows/ads.rs`) were inspired by ideas documented in Glint
+(<https://github.com/shadijhade/glint>, MIT). No code was copied; all implementations are
+independent and built on Arke's own Rust/GPUI architecture.

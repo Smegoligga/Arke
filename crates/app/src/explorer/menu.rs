@@ -328,6 +328,10 @@ pub(crate) enum MenuCommand {
     NewCollection,
     /// Launch the BLAKE3 duplicate finder on the selected (or current) folder.
     FindDuplicates,
+    /// Open the interactive Disk Usage Treemap for the selected (or current) folder.
+    AnalyzeDiskUsage,
+    /// Inspect which applications currently hold an open lock on the selected item.
+    CheckLocks,
     /// A row of the window's that the file list's menus have no command for, by its place among
     /// the rows given (`side.rs`); the window runs it.
     Side(usize),
@@ -399,7 +403,7 @@ pub(crate) const fn glyph_for(command: MenuCommand) -> Option<Icon> {
         C::OpenWith(_) | C::OpenWithType(_) | C::ChooseApp => Icon::OpenWith,
         C::ImportSettings => Icon::Settings,
         C::SetBackground => Icon::Image,
-        C::KeepOnDevice | C::MountImage => Icon::Drive,
+        C::KeepOnDevice | C::MountImage | C::AnalyzeDiskUsage => Icon::Drive,
         C::OpenAsFolder | C::OpenFileLocation | C::OpenHitLocation | C::GoToLinkTarget => {
             Icon::Folder
         }
@@ -410,6 +414,7 @@ pub(crate) const fn glyph_for(command: MenuCommand) -> Option<Icon> {
         C::ToggleCompare => Icon::Compare,
         C::EditNote => Icon::PageLine,
         C::ToggleTag(_) | C::NewTag => Icon::Accent,
+        C::CheckLocks => Icon::Lock,
         _ => return None,
     })
 }

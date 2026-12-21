@@ -62,6 +62,8 @@ pub(super) struct Pages {
     pub(super) catalog: Option<super::catalog_page::CatalogPage>,
     /// Active BLAKE3 Duplicate Finder page.
     pub(super) dedup: Option<super::dedup_page::DedupPage>,
+    /// Active Disk Usage Treemap page.
+    pub(super) disk_usage: Option<super::disk_usage_page::DiskUsagePage>,
     /// Active Offline Drive browser page.
     pub(super) offline: Option<super::offline_page::OfflinePage>,
     /// Active Local Network Neighborhood & LAN Discovery page.
@@ -70,6 +72,8 @@ pub(super) struct Pages {
     pub(super) catalog_modal: Option<super::catalog_modal::CatalogModal>,
     /// Active PowerRename-style batch rename modal dialog.
     pub(super) batch_rename: Option<super::bulk_rename_modal::BatchRenameModal>,
+    /// Active "Check locking apps" modal dialog.
+    pub(super) locks_modal: Option<super::locks_modal::LocksModal>,
     /// The tab a page tab is being opened from, until the page takes it as its opener.
     opener: Option<EntityId>,
 }
@@ -84,6 +88,7 @@ pub(super) enum PageKind {
     Welcome,
     Catalog,
     Dedup,
+    DiskUsage,
     Offline,
     Network,
 }
@@ -98,6 +103,7 @@ impl PageKind {
             Self::Welcome => rust_i18n::t!("onboarding.welcome"),
             Self::Catalog => rust_i18n::t!("catalog.collections"),
             Self::Dedup => rust_i18n::t!("dedup.title"),
+            Self::DiskUsage => rust_i18n::t!("disk_usage.title"),
             Self::Offline => rust_i18n::t!("offline.drives"),
             Self::Network => rust_i18n::t!("network_page.title"),
         };
@@ -113,7 +119,7 @@ impl PageKind {
             Self::Welcome => Icon::Explorer,
             Self::Catalog => Icon::Accent,
             Self::Dedup => Icon::Copy,
-            Self::Offline => Icon::Drive,
+            Self::DiskUsage | Self::Offline => Icon::Drive,
             Self::Network => Icon::Globe,
         }
     }
@@ -143,6 +149,9 @@ impl Pages {
         }
         if self.dedup.as_ref().is_some_and(|p| owns(&p.owner)) {
             return Some(PageKind::Dedup);
+        }
+        if self.disk_usage.as_ref().is_some_and(|p| owns(&p.owner)) {
+            return Some(PageKind::DiskUsage);
         }
         if self.offline.as_ref().is_some_and(|p| owns(&p.owner)) {
             return Some(PageKind::Offline);
@@ -189,6 +198,13 @@ impl Pages {
         if self.dedup.as_ref().is_some_and(|p| p.owner.view == view) {
             self.dedup = None;
         }
+        if self
+            .disk_usage
+            .as_ref()
+            .is_some_and(|p| p.owner.view == view)
+        {
+            self.disk_usage = None;
+        }
         if self.offline.as_ref().is_some_and(|p| p.owner.view == view) {
             self.offline = None;
         }
@@ -208,6 +224,7 @@ impl Pages {
             self.welcome.as_mut().map(|p| &mut p.owner),
             self.catalog.as_mut().map(|p| &mut p.owner),
             self.dedup.as_mut().map(|p| &mut p.owner),
+            self.disk_usage.as_mut().map(|p| &mut p.owner),
             self.offline.as_mut().map(|p| &mut p.owner),
             self.network.as_mut().map(|p| &mut p.owner),
         ];
@@ -400,6 +417,8 @@ impl Workspace {
             self.pages.catalog.take().map(|p| p.owner)
         } else if self.dedup_open() {
             self.pages.dedup.take().map(|p| p.owner)
+        } else if self.disk_usage_open() {
+            self.pages.disk_usage.take().map(|p| p.owner)
         } else if self.offline_open() {
             self.pages.offline.take().map(|p| p.owner)
         } else if self.network_open() {
@@ -418,6 +437,7 @@ impl Workspace {
             || self.welcome_open()
             || self.catalog_open()
             || self.dedup_open()
+            || self.disk_usage_open()
             || self.offline_open()
             || self.network_open()
     }
@@ -472,6 +492,9 @@ impl Workspace {
         }
         if self.dedup_open() {
             return self.dedup_focus(cx);
+        }
+        if self.disk_usage_open() {
+            return self.disk_usage_focus(cx);
         }
         if self.offline_open() {
             return self.offline_focus(cx);
@@ -587,6 +610,7 @@ impl Workspace {
                 | PageKind::Welcome
                 | PageKind::Catalog
                 | PageKind::Dedup
+                | PageKind::DiskUsage
                 | PageKind::Offline
                 | PageKind::Network => {}
             }
@@ -600,6 +624,7 @@ impl Workspace {
             | PageKind::Welcome
             | PageKind::Catalog
             | PageKind::Dedup
+            | PageKind::DiskUsage
             | PageKind::Offline
             | PageKind::Network => None,
         };
@@ -618,6 +643,7 @@ impl Workspace {
             | PageKind::Welcome
             | PageKind::Catalog
             | PageKind::Dedup
+            | PageKind::DiskUsage
             | PageKind::Offline
             | PageKind::Network => return,
         }

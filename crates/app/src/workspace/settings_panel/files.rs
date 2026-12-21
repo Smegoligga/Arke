@@ -90,6 +90,14 @@ on_off_row!(
     "folder-sizes",
     folder_sizes
 );
+on_off_row!(
+    sync_catalog_ads,
+    Icon::Accent,
+    t!("catalog.sync_ads"),
+    Some(t!("catalog.sync_ads_desc")),
+    "sync-catalog-ads",
+    sync_catalog_ads
+);
 
 /// "Show thumbnails"; network locations have a line of their own under it.
 pub(super) fn thumbnails(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> AnyElement {

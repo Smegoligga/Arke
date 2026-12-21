@@ -48,6 +48,13 @@ pub(super) fn add_catalog_items(
                 None,
                 C::EditNote,
             ));
+            if !arke_core::site::off_disk(&paths[0]) {
+                extra.push(item(
+                    lab("check_locks", t!("locks.menu")),
+                    None,
+                    C::CheckLocks,
+                ));
+            }
         }
 
         let mut col_children: Vec<MenuEntry> = Vec::new();
@@ -89,6 +96,11 @@ pub(super) fn add_catalog_items(
             lab("catalog_dups", t!("dedup.find_here")),
             None,
             C::FindDuplicates,
+        ));
+        extra.push(item(
+            lab("disk_usage", t!("disk_usage.analyze_here")),
+            None,
+            C::AnalyzeDiskUsage,
         ));
     }
 
@@ -204,6 +216,21 @@ impl Explorer {
                 };
                 if let Some(root) = root {
                     cx.emit(ExplorerEvent::OpenDedupPage { root });
+                }
+            }
+            C::AnalyzeDiskUsage => {
+                let root = match targets.as_slice() {
+                    [(path, true)] => Some(path.clone()),
+                    [] => self.current_path().map(PathBuf::from),
+                    _ => None,
+                };
+                if let Some(root) = root {
+                    cx.emit(ExplorerEvent::OpenDiskUsagePage { root });
+                }
+            }
+            C::CheckLocks => {
+                if let Some((path, _)) = targets.into_iter().next() {
+                    cx.emit(ExplorerEvent::CheckLocks { path });
                 }
             }
             _ => {}

@@ -72,9 +72,17 @@ impl Search {
         self.service.stop();
         self.root = None;
         self.within = None;
-        self.results = None;
+        if let Some(old) = self.results.take()
+            && old.hits.len() >= super::let_go::HEAVY_LEN
+        {
+            super::let_go::drop_later(old);
+        }
         self.sort = None;
-        self.relevance = None;
+        if let Some(old) = self.relevance.take()
+            && old.len() >= super::let_go::HEAVY_LEN
+        {
+            super::let_go::drop_later(old);
+        }
         self.gone.clear();
         self.cursor = None;
         self.global = false;

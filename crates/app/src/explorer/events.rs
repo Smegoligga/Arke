@@ -194,7 +194,10 @@ impl Explorer {
                 verb,
                 result,
                 follow,
-            } => self.handle_op_finished(verb, result, *follow, cx),
+            } => {
+                self.peek.invalidate_all();
+                self.handle_op_finished(verb, result, *follow, cx);
+            }
             AppEvent::ConflictAsk(ask) => self.handle_conflict_ask(ask, cx),
             AppEvent::BinAsk(ask) => self.handle_bin_ask(ask, cx),
             AppEvent::Notice(Ok(msg)) => {
@@ -337,6 +340,9 @@ impl Explorer {
                 self.list_failed(path, error, kind, cx);
             }
             IoEvent::Delta { generation, delta } if generation == current => {
+                if let Some(dir) = self.current_path().map(Path::to_path_buf) {
+                    self.peek.invalidate_under(&dir);
+                }
                 self.folder_contents_changed(cx);
                 self.apply_folder_delta(generation, delta, cx);
             }
@@ -350,6 +356,7 @@ impl Explorer {
                 self.arrived_at_folder_shortcut(path, cx);
             }
             IoEvent::NeedsRescan { generation } if generation == current => {
+                self.peek.invalidate_all();
                 self.folder_contents_changed(cx);
                 self.announce_rescan(cx);
                 self.reload(cx);
@@ -768,11 +775,15 @@ impl Explorer {
         let stepped = from.as_ref().is_some_and(|from| *from != to);
         self.history.commit(NavKind::New, from, &to);
         self.page = None;
-        self.model = None;
+        if let Some(left) = self.model.take() {
+            super::let_go::drop_list(left.entries);
+        }
         self.selection = Selection::default();
         self.cursor = None;
         self.tree_clear();
-        self.filter.result = None;
+        if let Some(old) = self.filter.result.take() {
+            super::let_go::drop_list(old.entries);
+        }
         self.error = None;
         self.failed = Some(FailedNav {
             path: path.to_path_buf(),
@@ -931,9 +942,11 @@ impl Explorer {
         // Otherwise a refresh keeps the selection.
         let arrived = DirModel::new(path.to_path_buf(), pending.generation, sorted_by);
         if let Some(left) = self.model.replace(arrived) {
-            arke_core::model::free_aside(left.entries);
+            super::let_go::drop_list(left.entries);
         }
-        self.filter.result = None;
+        if let Some(old) = self.filter.result.take() {
+            super::let_go::drop_list(old.entries);
+        }
         self.show_loading = false;
         self.loading_task = None;
         stepped

@@ -28,7 +28,6 @@ pub(crate) use crate::platform::shell_new::{NewFill, NewType, NewTypes};
 /// "Open with" apps, from the shell host (Windows only).
 #[cfg(windows)]
 pub(crate) use crate::platform::types::AssocApp;
-#[cfg(test)]
 pub(crate) use crate::platform::types::Holder;
 pub(crate) use crate::platform::types::{
     Access, BinAnswer, BinQuestion, ClipboardData, ClipboardFiles, CloudScan, CloudThumb,
@@ -1514,6 +1513,13 @@ pub(crate) trait Shell: Send + Sync + 'static {
     /// The picture or text on the clipboard (#675); `None` if there is neither. Background thread.
     fn clipboard_data(&self) -> Result<Option<ClipboardData>, ShellError> {
         Ok(None)
+    }
+
+    /// Programs that currently hold an open handle on `path` (a file, or a folder and files inside
+    /// it). Background thread.
+    fn file_holders(&self, path: &Path) -> Vec<Holder> {
+        let _ = path;
+        Vec::new()
     }
 
     /// Whether the path is on a local disk: internal, USB stick, SD card or RAM disk, but not a

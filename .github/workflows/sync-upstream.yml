@@ -1,5 +1,6 @@
-# Syncs this fork (`main`) with upstream `Koimsurai/Arke` automatically when the merge is clean
-# and fmt, cargo-shear, clippy (`-D warnings`), and the full workspace test suite all pass.
+# Selective upstream sync: fetches upstream `Koimsurai/Arke` on demand (`workflow_dispatch`),
+# verifies a clean merge plus fmt, cargo-shear, clippy (`-D warnings`), and the full workspace
+# test suite, and optionally pushes to `main` and tags a matching stable release.
 #
 # Repository secrets used:
 # - `UPSTREAM_SYNC_TOKEN` (PAT with Contents + Workflows write): lets pushes include upstream
@@ -9,18 +10,16 @@
 name: sync upstream
 
 on:
-  schedule:
-    - cron: "0 */6 * * *"
   workflow_dispatch:
     inputs:
       dry_run:
         description: Verify merge and tests without pushing to main or tagging
         type: boolean
-        default: false
+        default: true
       auto_release:
         description: Push matching upstream stable vX.Y.Z tag when sync passes
         type: boolean
-        default: true
+        default: false
 
 permissions:
   contents: read
@@ -53,7 +52,7 @@ jobs:
         env:
           HAS_SYNC_TOKEN: ${{ secrets.UPSTREAM_SYNC_TOKEN != '' }}
           HAS_SIGNING_KEY: ${{ secrets.MINISIGN_SECRET_KEY != '' }}
-          AUTO_RELEASE: ${{ github.event_name == 'schedule' || inputs.auto_release == true }}
+          AUTO_RELEASE: ${{ inputs.auto_release == true }}
           DRY_RUN: ${{ inputs.dry_run == true }}
         run: |
           set -euo pipefail
@@ -213,7 +212,7 @@ jobs:
           AHEAD: ${{ needs.check.outputs.ahead }}
           RELEASE_TAG: ${{ needs.check.outputs.release_tag }}
           DRY_RUN: ${{ inputs.dry_run == true }}
-          AUTO_RELEASE: ${{ github.event_name == 'schedule' || inputs.auto_release == true }}
+          AUTO_RELEASE: ${{ inputs.auto_release == true }}
           REPO: ${{ github.repository }}
         run: |
           set -euo pipefail

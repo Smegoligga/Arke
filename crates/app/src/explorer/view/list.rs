@@ -474,7 +474,8 @@ impl Explorer {
                 // Single-click mode: resting on the item selects it (#46).
                 this.on_row_pointer_move(ix, event, window, cx);
             }))
-            .on_hover(cx.listener(move |this, hovered: &bool, _, _| {
+            .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
+                this.on_row_hover_peek(ix, *hovered, cx);
                 if !*hovered {
                     this.on_row_pointer_left(ix);
                 }

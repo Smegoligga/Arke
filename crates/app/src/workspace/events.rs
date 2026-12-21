@@ -383,6 +383,16 @@ impl Workspace {
                     self.open_dedup_page(root.clone(), false, window, cx);
                 }
             }
+            ExplorerEvent::OpenDiskUsagePage { root } => {
+                if !self.is_picker() {
+                    self.open_disk_usage_page(root.clone(), false, window, cx);
+                }
+            }
+            ExplorerEvent::CheckLocks { path } => {
+                if !self.is_picker() {
+                    self.open_locks_modal(path.clone(), window, cx);
+                }
+            }
         }
     }
 

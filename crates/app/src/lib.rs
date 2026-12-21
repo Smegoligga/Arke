@@ -75,6 +75,7 @@ mod bench_list;
 mod brand;
 mod build_info;
 mod caption;
+mod catalog_ads;
 pub(crate) mod catalog_store;
 #[cfg(windows)]
 mod check_listing;

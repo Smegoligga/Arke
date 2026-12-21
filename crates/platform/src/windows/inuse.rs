@@ -104,7 +104,7 @@ impl Drop for Session {
 
 /// Programs that have `path` (a file, or a folder and what is inside it) open. Empty when nothing
 /// is found or the lookup itself fails: the caller then says "open in another program".
-pub(crate) fn holders(path: &Path) -> Vec<Holder> {
+pub fn holders(path: &Path) -> Vec<Holder> {
     // Without rstrtmgr.dll (a stripped Windows) nothing can be named, and a delayed load of it
     // would end the process.
     if !crate::windows::dll::system_dll("rstrtmgr.dll") {

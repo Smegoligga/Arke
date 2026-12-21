@@ -46,7 +46,7 @@ impl Sidebar {
         if !store.read(cx).offline_volumes().is_empty() {
             self.push_offline_section(&mut out, &store, cx);
         }
-        Self::push_dedup_row(&mut out, cx);
+        Self::push_tools_row(&mut out, cx);
         out
     }
 
@@ -305,39 +305,90 @@ impl Sidebar {
         }
     }
 
-    fn push_dedup_row(out: &mut Vec<AnyElement>, cx: &mut Context<Self>) {
+    /// Compact single-row bar housing both Duplicate Finder and Disk Usage Treemap side-by-side
+    /// so sidebar tools never shrink vertical tab room in short windows.
+    fn push_tools_row(out: &mut Vec<AnyElement>, cx: &mut Context<Self>) {
         out.push(section_rule("catalog-dedup"));
+        let dedup_label = t!("dedup.title").into_owned();
+        let disk_label = t!("disk_usage.title").into_owned();
         out.push(
             div()
-                .id("sidebar-dedup")
-                .debug_selector(|| "sidebar-dedup".to_owned())
-                .a11y_button(t!("dedup.title").into_owned())
                 .flex_none()
                 .flex()
                 .items_center()
-                .gap(theme::s_8())
+                .gap(theme::s_4())
                 .h(theme::h_row_side())
-                .px(theme::s_8())
-                .rounded(theme::r_8())
-                .hover(|s| s.bg(theme::wash()))
-                .cursor_pointer()
-                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-                    let _ = this.workspace.update(cx, |ws, cx| {
-                        let root = ws.current_dir(cx);
-                        ws.open_dedup_page(root, false, window, cx);
-                    });
-                }))
-                .child(crate::place_icons::icon(
-                    crate::place_art::PlaceArt::Duplicates,
-                    theme::icon(),
-                ))
                 .child(
                     div()
+                        .id("sidebar-dedup")
+                        .debug_selector(|| "sidebar-dedup".to_owned())
+                        .a11y_button(dedup_label.clone())
                         .flex_1()
                         .min_w_0()
-                        .text_color(theme::text())
-                        .truncate()
-                        .child(t!("dedup.title").into_owned()),
+                        .h_full()
+                        .flex()
+                        .items_center()
+                        .gap(theme::s_6())
+                        .px(theme::s_6())
+                        .rounded(theme::r_8())
+                        .hover(|s| s.bg(theme::wash()))
+                        .cursor_pointer()
+                        .tooltip_below(dedup_label.clone())
+                        .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                            let _ = this.workspace.update(cx, |ws, cx| {
+                                let root = ws.current_dir(cx);
+                                ws.open_dedup_page(root, false, window, cx);
+                            });
+                        }))
+                        .child(crate::place_icons::icon(
+                            crate::place_art::PlaceArt::Duplicates,
+                            theme::icon(),
+                        ))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .text_size(theme::fs_12())
+                                .text_color(theme::text())
+                                .truncate()
+                                .child(dedup_label),
+                        ),
+                )
+                .child(
+                    div()
+                        .id("sidebar-disk-usage")
+                        .debug_selector(|| "sidebar-disk-usage".to_owned())
+                        .a11y_button(disk_label.clone())
+                        .flex_1()
+                        .min_w_0()
+                        .h_full()
+                        .flex()
+                        .items_center()
+                        .gap(theme::s_6())
+                        .px(theme::s_6())
+                        .rounded(theme::r_8())
+                        .hover(|s| s.bg(theme::wash()))
+                        .cursor_pointer()
+                        .tooltip_below(disk_label.clone())
+                        .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                            let _ = this.workspace.update(cx, |ws, cx| {
+                                let root = ws.current_dir(cx);
+                                ws.open_disk_usage_page(root, false, window, cx);
+                            });
+                        }))
+                        .child(crate::place_icons::icon(
+                            crate::place_art::PlaceArt::Drive,
+                            theme::icon(),
+                        ))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .text_size(theme::fs_12())
+                                .text_color(theme::text())
+                                .truncate()
+                                .child(disk_label),
+                        ),
                 )
                 .into_any_element(),
         );

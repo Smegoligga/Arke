@@ -33,6 +33,8 @@ mod catalog_modal;
 mod catalog_page;
 mod dedup_page;
 mod dialogs;
+mod disk_usage_layout;
+mod disk_usage_page;
 mod drag_watch;
 mod edit_layout;
 mod events;
@@ -40,6 +42,7 @@ mod follow_rename;
 mod fresh;
 mod grain;
 mod home_page;
+mod locks_modal;
 mod look;
 mod menu_editor;
 pub(crate) mod menuprefs;
@@ -135,7 +138,9 @@ actions!(
         /// The welcome page (`workspace/welcome.rs`), again, in a tab of its own.
         OpenSetupGuide,
         /// Shows Home in this tab (#878; no key by default, as in File Explorer).
-        GoHome
+        GoHome,
+        /// Opens the interactive Disk Usage Treemap page for the active folder.
+        OpenDiskUsage
     ]
 );
 

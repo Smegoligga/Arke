@@ -254,6 +254,17 @@ impl Explorer {
             self.close_quick_look(cx);
         }
         self.probe_disc(&path, cx);
+        let warm_peek = if kind == NavKind::Refresh {
+            self.peek.invalidate_all();
+            None
+        } else if kind == NavKind::New {
+            let opts = self.peek_options();
+            self.peek.take(&path, opts)
+        } else {
+            self.peek.cancel_pending();
+            None
+        };
+        let warm_path = path.clone();
         self.pending = Some(PendingNav {
             generation,
             path,
@@ -263,6 +274,24 @@ impl Explorer {
             fresh: false,
         });
         self.typeahead.reset();
+        if let Some(hit) = warm_peek {
+            // Paint the hover-prefetched local folder immediately on frame 0 while `DirService`
+            // attaches the OS watcher and confirms freshness with the `complete: true` snapshot.
+            self.handle_io(
+                arke_core::IoEvent::Listing {
+                    generation,
+                    path: warm_path,
+                    entries: hit.entries,
+                    sorted_by: hit.sort,
+                    complete: false,
+                    hidden_count: hit.hidden_count,
+                    timing: arke_core::ListTiming::default(),
+                    cached: false,
+                },
+                cx,
+            );
+            return;
+        }
         self.loading_task = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(LOADING_DELAY).await;
             let _ = this.update(cx, |this, cx| {

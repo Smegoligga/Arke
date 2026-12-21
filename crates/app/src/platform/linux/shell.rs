@@ -438,6 +438,14 @@ fn shell_entries(
 }
 
 impl Shell for SystemShell {
+    fn file_holders(&self, path: &Path) -> Vec<crate::shell::Holder> {
+        debug_assert!(
+            !arke_core::fs::is_ui_thread(),
+            "file_holders must not run on the UI thread"
+        );
+        arke_platform::linux::open_files::holders(path)
+    }
+
     fn format_time(&self, time: SystemTime) -> String {
         local(time).map_or_default(|t| {
             format!(

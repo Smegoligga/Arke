@@ -64,6 +64,9 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if let [single] = targets.as_slice() {
+            Self::maybe_recover_ads_for(single.clone(), None, cx);
+        }
         let placeholder = t!("catalog.tag_name_placeholder").into_owned();
         let name = cx.new(|cx| TextInput::new(placeholder, cx));
         let sub = cx.subscribe_in(&name, window, Self::on_catalog_modal_input);
@@ -92,10 +95,11 @@ impl Workspace {
         let existing = CatalogStore::try_global(cx)
             .and_then(|s| s.read(cx).note_for(&path).map(ToOwned::to_owned))
             .unwrap_or_default();
+        let had_note = !existing.is_empty();
         let placeholder = t!("catalog.note_placeholder").into_owned();
         let note = cx.new(|cx| {
             let mut input = TextInput::new(placeholder, cx);
-            if !existing.is_empty() {
+            if had_note {
                 input.set_text(existing, cx);
                 input.select_all_text(cx);
             }
@@ -104,6 +108,9 @@ impl Workspace {
         let sub = cx.subscribe_in(&note, window, Self::on_catalog_modal_input);
         let focus = cx.focus_handle();
         let input_focus = note.read(cx).focus_handle(cx);
+        if !had_note {
+            Self::maybe_recover_ads_for(path.clone(), Some(note.clone()), cx);
+        }
         self.pages.catalog_modal = Some(CatalogModal {
             kind: CatalogModalKind::EditNote { path, note },
             focus,
@@ -111,6 +118,48 @@ impl Workspace {
         });
         window.focus(&input_focus, cx);
         cx.notify();
+    }
+
+    /// When a local NTFS item has no catalog metadata yet (e.g. it was moved or renamed outside
+    /// Arke), checks its `:arke.tags` / `:arke.note` streams off the UI thread and imports them.
+    fn maybe_recover_ads_for(
+        path: PathBuf,
+        note_input: Option<Entity<TextInput>>,
+        cx: &mut Context<Self>,
+    ) {
+        let ads_on = crate::settings::SettingsStore::try_global(cx)
+            .is_some_and(|s| s.read(cx).settings.sync_catalog_ads);
+        if !ads_on || arke_core::site::off_disk(&path) {
+            return;
+        }
+        if let Some(store) = CatalogStore::try_global(cx)
+            && store.read(cx).badge_summary(&path).is_some()
+        {
+            return;
+        }
+        let (tx, rx) = flume::bounded(1);
+        crate::catalog_ads::probe_item_async(path.clone(), tx);
+        cx.spawn(async move |this, cx| {
+            let Ok(streams) = rx.recv_async().await else {
+                return;
+            };
+            let _ = this.update(cx, |_, cx| {
+                let imported = CatalogStore::global(cx)
+                    .update(cx, |cat, cx| cat.import_from_ads(&path, &streams, cx));
+                if imported
+                    && let Some(input) = note_input
+                    && let Some(note) = streams.note
+                    && input.read(cx).committed_text().trim().is_empty()
+                {
+                    input.update(cx, |inp, cx| {
+                        inp.set_text(note, cx);
+                        inp.select_all_text(cx);
+                    });
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     /// Opens the "New collection" modal seeded with `targets`.

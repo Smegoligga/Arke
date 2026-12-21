@@ -2,6 +2,7 @@
 //! module wraps one part of the system (the Recycle Bin, the shell's menus, network shares...);
 //! the plain system queries are here.
 
+pub(crate) mod ads;
 pub mod app_id;
 pub(crate) mod bin_evict;
 pub(crate) mod bin_usage;
@@ -29,7 +30,7 @@ pub mod fs_meta;
 pub mod hotkey;
 pub mod http;
 pub mod icons;
-pub(crate) mod inuse;
+pub mod inuse;
 pub mod jumplist;
 pub mod links;
 pub mod long_path;

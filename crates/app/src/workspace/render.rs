@@ -9,7 +9,7 @@ use rust_i18n::t;
 
 use super::tooltips::note_menu_open;
 use super::{
-    CompareFolders, DuplicateTab, GoHome, OpenPalette, OpenSetupGuide, OpenTerminal,
+    CompareFolders, DuplicateTab, GoHome, OpenDiskUsage, OpenPalette, OpenSetupGuide, OpenTerminal,
     OpenWorkspaces, SelectDifferences, ToggleSyncBrowsing, Workspace, drag_area, sidebar,
     strip_drag_area, tabmove, tabstrip, update_page,
 };
@@ -261,6 +261,12 @@ impl Render for Workspace {
                     this.open_home(false, window, cx);
                 }
             }))
+            .on_action(cx.listener(|this, _: &OpenDiskUsage, window, cx| {
+                if !this.is_picker() {
+                    let root = this.current_dir(cx);
+                    this.open_disk_usage_page(root, false, window, cx);
+                }
+            }))
             // Back and forward on a page, as the mouse buttons there: the pane steps through its
             // history, pages included.
             .on_action(cx.listener(|this, a: &crate::explorer::GoBack, window, cx| {
@@ -367,6 +373,7 @@ impl Render for Workspace {
             .children(self.render_recycle_ask())
             .children(self.render_catalog_modal(window, cx))
             .children(self.render_batch_rename_modal(window, cx))
+            .children(self.render_locks_modal(cx))
             .children(crate::file_picker::render_overwrite_dialog(self, window, cx))
             .children(self.dialogs.net())
             .children(self.dialogs.archive_password())
@@ -473,6 +480,8 @@ impl Workspace {
                         } else if let Some(page) = self.render_catalog_page() {
                             self.over_covered_pane(page, cx)
                         } else if let Some(page) = self.render_dedup_page() {
+                            self.over_covered_pane(page, cx)
+                        } else if let Some(page) = self.render_disk_usage_page() {
                             self.over_covered_pane(page, cx)
                         } else if let Some(page) = self.render_offline_page() {
                             self.over_covered_pane(page, cx)
