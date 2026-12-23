@@ -107,6 +107,14 @@ on_off_row!(
     hide_grid_names
 );
 on_off_row!(
+    paste_text,
+    Icon::Paste,
+    t!("fork.paste_text"),
+    Some(t!("fork.paste_text_desc")),
+    "paste-text",
+    paste_text_as_file
+);
+on_off_row!(
     row_stripes,
     Icon::ViewList,
     t!("view.row_stripes"),

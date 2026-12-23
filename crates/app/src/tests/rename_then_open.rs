@@ -41,6 +41,8 @@ fn enter_right_after_renaming_opens_the_new_name(cx: &mut TestAppContext) {
     wait_until(cx, &view, "rename sent", |v| {
         v.renaming.is_none() && v.running.count() == 1
     });
+    // A second Enter, not the confirming one bouncing.
+    view.update(cx, |v, _| v.rename_confirmed = None);
     // Enter while the rename runs: nothing opens yet, least of all the old path.
     cx.simulate_keystrokes("enter");
     cx.run_until_parked();

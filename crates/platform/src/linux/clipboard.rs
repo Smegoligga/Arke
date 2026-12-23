@@ -86,6 +86,11 @@ pub fn offers_data(types: &[String]) -> bool {
         .any(|t| t == PNG || TEXT_TYPES.contains(&t.as_str()))
 }
 
+/// Whether a clipboard offered in `types` holds a picture.
+pub fn offers_picture(types: &[String]) -> bool {
+    types.iter().any(|t| t == PNG)
+}
+
 /// Reads the files on a clipboard offered in `types`; `read` gives the bytes of one type (`None`
 /// when it can't be read). GNOME's list first, as it says itself whether the files are cut; then
 /// the URI list, cut when Dolphin's marker says so. `None` when neither names a local file.

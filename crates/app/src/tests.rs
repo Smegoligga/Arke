@@ -1399,6 +1399,12 @@ impl Shell for FakeShell {
         self.clipboard.lock().is_some() || self.remote_clipboard.lock().is_some()
     }
 
+    fn clipboard_has_picture(&self) -> bool {
+        use crate::shell::ClipboardData;
+        let data = self.data_clipboard.lock();
+        matches!(*data, Some(ClipboardData::Png(_) | ClipboardData::Dib(_)))
+    }
+
     fn clipboard_has_data(&self) -> bool {
         self.data_clipboard.lock().is_some()
     }

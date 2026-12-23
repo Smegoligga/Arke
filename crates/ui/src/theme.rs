@@ -334,6 +334,20 @@ pub fn set_density(density: Density) -> bool {
     true
 }
 
+/// Whether neighbouring rows of the file list show a gap between their highlights (Settings ›
+/// Appearance › Gap between rows).
+static ROW_GAP: AtomicBool = AtomicBool::new(true);
+
+/// Sets whether the file list's rows show a gap. Returns whether it changed; windows must repaint
+/// if so.
+pub fn set_row_gap(on: bool) -> bool {
+    if ROW_GAP.swap(on, Ordering::Relaxed) == on {
+        return false;
+    }
+    LOOK.fetch_add(1, Ordering::Relaxed);
+    true
+}
+
 /// The value (at 100%) for the current density.
 fn by_room(compact: f32, standard: f32, comfortable: f32) -> Pixels {
     scaled_px(match ROOM.load(Ordering::Relaxed) {
@@ -368,14 +382,22 @@ pub fn list_inset() -> Pixels {
 /// How far a list row's highlight (selection, hover, cursor ring, drop target) stays inside the
 /// row at its top and bottom, so neighbouring highlighted rows show a gap, as in File Explorer
 /// (2 px there). The whole row is still the pointer target. A compact row (21 px) keeps 1 px: 2 px
-/// would leave a 17 px highlight, shorter than the name's line.
+/// would leave a 17 px highlight, shorter than the name's line. None without a gap between rows
+/// ([`set_row_gap`]): the highlight fills the row, whose height stays the same.
 pub fn row_wash_inset() -> Pixels {
+    if !ROW_GAP.load(Ordering::Relaxed) {
+        return px(0.);
+    }
     by_room(1., 2., 2.)
 }
 
 /// Corner radius of a list row's highlight. A compact row's highlight (19 px) takes a smaller one
-/// so its sides keep some straight edge, as a standard row's do.
+/// so its sides keep some straight edge, as a standard row's do. Square without a gap between rows,
+/// so neighbouring highlights join.
 pub fn r_row() -> Pixels {
+    if !ROW_GAP.load(Ordering::Relaxed) {
+        return px(0.);
+    }
     by_room(6., 8., 8.)
 }
 

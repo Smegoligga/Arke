@@ -22,6 +22,9 @@
 //! Arke's Start menu shortcut. A pin of a window that took `--background` along loses it there,
 //! so it opens a window again. Shortcuts of anything else are never opened for writing, and no
 //! pin is made or removed.
+//!
+//! A pin whose Arke is gone (moved, replaced, or renamed by an update while Windows watched) is
+//! pointed at the running copy ([`repoint_shortcuts`]).
 
 use std::path::{Path, PathBuf};
 
@@ -371,6 +374,103 @@ fn update_shortcut(
     // SAFETY: a COM call on the link; path_w is NUL-terminated and outlives it.
     unsafe { file.Save(PCWSTR(path_w.as_ptr()), true) }?;
     Ok(true)
+}
+
+/// Points each of `shortcuts` that starts an Arke that isn't there any more
+/// ([`arke_core::own_exe::is_gone`]) at `exe` instead, with the ID `id`; `process_flags` as in
+/// [`update_shortcuts`]. "The item 'arke.exe' that this shortcut refers to has been changed or
+/// moved" is what Windows says of such a pin. Every other shortcut is only read. Background
+/// thread; initializes COM.
+pub fn repoint_shortcuts(
+    shortcuts: &[PathBuf],
+    exe: &Path,
+    id: &str,
+    process_flags: &dyn Fn(&str) -> bool,
+) -> Result<ShortcutsUpdated, crate::error::PlatformError> {
+    let _com = crate::windows::fileops::Com::init()?;
+    let mut done = ShortcutsUpdated::default();
+    for path in shortcuts {
+        match repoint_shortcut(path, exe, id, process_flags) {
+            Ok(true) => done.updated.push(path.clone()),
+            Ok(false) => {}
+            Err(err) => {
+                log::info!(
+                    "{} still starts an Arke that is gone: {err}",
+                    path.display()
+                );
+                done.failed += 1;
+            }
+        }
+    }
+    Ok(done)
+}
+
+/// [`repoint_shortcuts`] for one shortcut: whether it was changed. COM must be initialized on this
+/// thread.
+fn repoint_shortcut(
+    path: &Path,
+    exe: &Path,
+    id: &str,
+    process_flags: &dyn Fn(&str) -> bool,
+) -> windows::core::Result<bool> {
+    use windows::Win32::System::Com::{
+        CLSCTX_INPROC_SERVER, CoCreateInstance, IPersistFile, STGM_READ, STGM_READWRITE,
+    };
+    use windows::Win32::UI::Shell::ShellLink;
+    use windows::core::Interface as _;
+    let gone = |target: &Path| {
+        target.to_str().is_some_and(|t| {
+            arke_core::own_exe::is_gone(t, |p| Path::new(p).try_exists().unwrap_or(true))
+        })
+    };
+    // SAFETY: COM is initialized on this thread (the caller's word). ShellLink is a built-in
+    // Windows component, not a third-party extension.
+    let link: IShellLinkW = unsafe { CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER) }?;
+    let file: IPersistFile = link.cast()?;
+    let path_w = wide(path.as_os_str());
+    // SAFETY: a COM call on the link; path_w is NUL-terminated and outlives it.
+    unsafe { file.Load(PCWSTR(path_w.as_ptr()), STGM_READ) }?;
+    if !target_of(&link).is_some_and(|target| gone(&target)) {
+        return Ok(false);
+    }
+    // Arke's: loaded again to write, as in `update_shortcut`.
+    // SAFETY: as above.
+    unsafe { file.Load(PCWSTR(path_w.as_ptr()), STGM_READWRITE) }?;
+    let exe_w = wide(exe.as_os_str());
+    // SAFETY: a COM call on the link; exe_w is NUL-terminated and outlives it.
+    unsafe { link.SetPath(PCWSTR(exe_w.as_ptr())) }?;
+    if let Some(dir) = exe.parent() {
+        let dir_w = wide(dir.as_os_str());
+        // Ignored: Arke doesn't depend on its working directory.
+        // SAFETY: as above, with dir_w.
+        let _ = unsafe { link.SetWorkingDirectory(PCWSTR(dir_w.as_ptr())) };
+    }
+    // An icon taken from the old program file goes with it; one the user chose stays.
+    if icon_of(&link).is_some_and(|icon| gone(&icon)) {
+        // SAFETY: as above, with exe_w.
+        unsafe { link.SetIconLocation(PCWSTR(exe_w.as_ptr()), 0) }?;
+    }
+    let args = arguments_of(&link);
+    if !args.trim().is_empty() && process_flags(&args) {
+        let none = wide("");
+        // SAFETY: a COM call on the link; the empty string is NUL-terminated and outlives it.
+        unsafe { link.SetArguments(PCWSTR(none.as_ptr())) }?;
+    }
+    set_for_link(&link, id)?;
+    // SAFETY: a COM call on the link; path_w is NUL-terminated and outlives it.
+    unsafe { file.Save(PCWSTR(path_w.as_ptr()), true) }?;
+    Ok(true)
+}
+
+/// The file a shortcut takes its icon from, `None` while it is its target's.
+fn icon_of(link: &IShellLinkW) -> Option<PathBuf> {
+    let mut buf = vec![0u16; 32_768];
+    let mut index = 0i32;
+    // SAFETY: a COM call on the link; the buffer is writable for its whole length and `index` is a
+    // valid out pointer.
+    unsafe { link.GetIconLocation(&mut buf, &raw mut index) }.ok()?;
+    let len = buf.iter().position(|&c| c == 0)?;
+    (len > 0).then(|| PathBuf::from(String::from_utf16_lossy(&buf[..len])))
 }
 
 /// The arguments a shortcut starts its file with (empty when none or unreadable).

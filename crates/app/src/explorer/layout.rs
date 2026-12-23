@@ -7,7 +7,8 @@
 //! - how wide a split tab's shared preview is ([`shared_preview`]),
 //! - how wide the column view's columns may be dragged ([`parent_room`], [`current_room`]),
 //! - which breadcrumb segments collapse into "…" ([`collapse_crumbs`]),
-//! - how wide the title row's search box is ([`search_width`]).
+//! - how wide the title row's search box is ([`search_width`]), and the one beside a short path
+//!   ([`side_search_width`]).
 //!
 //! Details columns work like File Explorer's: laid out left to right from Name, each with its own
 //! width (Name too). What's right of the last column is blank list background; when the columns
@@ -484,9 +485,52 @@ pub(super) fn search_width(
     }
 }
 
+/// Narrowest search box beside the path: a short placeholder fits. With less room the path box
+/// doubles as the search box.
+fn side_search_min() -> Pixels {
+    crate::theme::scaled_px(160.)
+}
+
+/// Widest the search box beside the path rests at; typing grows it further into the room.
+fn side_search_max() -> Pixels {
+    crate::theme::scaled_px(440.)
+}
+
+/// Width of the search box beside the path in `room`, of which the path takes `path`; `None` when
+/// what is left is too narrow for one, or the room isn't measured yet.
+pub(super) fn side_search_width(
+    room: Pixels,
+    path: Pixels,
+    state: SearchBox,
+    content: Pixels,
+) -> Option<Pixels> {
+    let free = room - path;
+    (room > px(0.) && free >= side_search_min())
+        .then(|| search_width(free, state, side_search_max(), content))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_search_beside_the_path_takes_what_the_path_leaves() {
+        let idle = SearchBox::Idle { text: false };
+        let w = |room: f32, path: f32, state, content: f32| {
+            side_search_width(px(room), px(path), state, px(content))
+        };
+        // Room to spare: its widest at rest, wider only for the text typed into it.
+        assert_eq!(w(1000., 300., idle, 0.), Some(side_search_max()));
+        assert_eq!(w(1000., 300., SearchBox::Typing, 600.), Some(px(600.)));
+        assert_eq!(w(1000., 300., SearchBox::Typing, 900.), Some(px(700.)));
+        // A longer path takes the room back, down to where there is no box.
+        assert_eq!(w(1000., 700., idle, 0.), Some(px(300.)));
+        assert_eq!(w(1000., 840., idle, 0.), Some(px(160.)));
+        assert_eq!(w(1000., 841., idle, 0.), None);
+        assert_eq!(w(1000., 1400., SearchBox::Typing, 0.), None);
+        // Not measured yet.
+        assert_eq!(w(0., 0., idle, 0.), None);
+    }
 
     #[test]
     fn search_box_width_per_state() {

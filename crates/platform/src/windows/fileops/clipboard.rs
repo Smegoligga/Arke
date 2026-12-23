@@ -447,7 +447,12 @@ fn offers(format: u32) -> bool {
 /// Whether the clipboard offers a picture or text (#675). A format check only: the clipboard
 /// isn't opened and nothing is read, so it is fine to ask while a menu opens.
 pub fn clipboard_has_data() -> bool {
-    offers(png_format()) || offers(u32::from(CF_DIB.0)) || offers(u32::from(CF_UNICODETEXT.0))
+    clipboard_has_picture() || offers(u32::from(CF_UNICODETEXT.0))
+}
+
+/// Whether the clipboard offers a picture, checked as [`clipboard_has_data`] does.
+pub fn clipboard_has_picture() -> bool {
+    offers(png_format()) || offers(u32::from(CF_DIB.0))
 }
 
 /// The picture or text on the clipboard (a picture first, as the more specific of the two);

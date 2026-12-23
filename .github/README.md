@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/hoagio107/Arke/actions/workflows/ci.yml"><img src="https://github.com/hoagio107/Arke/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/Smegoligga/Arke/actions/workflows/ci.yml"><img src="https://github.com/Smegoligga/Arke/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-c2410c" alt="Windows 10 and 11">
   <a href="../LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-c2410c" alt="AGPL-3.0"></a>
   <a href="https://github.com/Koimsurai/Arke"><img src="https://img.shields.io/badge/upstream-Koimsurai%2FArke-52525b" alt="Upstream Koimsurai/Arke"></a>
@@ -28,11 +28,15 @@
 
 ## English
 
-This repository is a personal fork of [**Koimsurai/Arke**](https://github.com/Koimsurai/Arke) (licensed under [AGPL-3.0](../LICENSE)). All core explorer capabilities—instant indexing, zero-freeze async UI, split view, Quick Look, Photos view, fast Recycle Bin, and shell extension isolation—come from upstream Arke (see the [original README](../README.md)).
+This repository is a personal fork of [**Koimsurai/Arke**](https://github.com/Koimsurai/Arke) (licensed under [AGPL-3.0](../LICENSE)). It starts from [**hoagio107/Arke**](https://github.com/hoagio107/Arke), which added the Open/Save dialog replacement and the file catalog. All core explorer capabilities—instant indexing, zero-freeze async UI, split view, Quick Look, Photos view, fast Recycle Bin, and shell extension isolation—come from upstream Arke (see the [original README](../README.md)).
+
+### Download
+
+Windows builds are on the [releases page](https://github.com/Smegoligga/Arke/releases). The `-setup.exe` file installs Arke, the other one runs by itself. This fork does not update itself, so new builds are downloaded by hand.
 
 ### What This Fork Adds Over Upstream Arke
 
-| Area | Upstream Arke | This Fork (`hoagio107/Arke`) |
+| Area | Upstream Arke | This Fork (`Smegoligga/Arke`) |
 | --- | --- | --- |
 | **Windows Open / Save Dialogs** | Not replaced (uses default Windows dialog) | Per-user COM proxy (`arke-dialog`) with custom control support & embedded DLL |
 | **Tags & Notes** | Not included | 8-color tags, Tag Picker modal, drag-and-drop sidebar tagging, per-file notes, `tag:` / `note:` search |
@@ -41,6 +45,10 @@ This repository is a personal fork of [**Koimsurai/Arke**](https://github.com/Ko
 | **Duplicate Finder** | Not included | Multi-threaded 3-stage BLAKE3 scanner with NTFS hardlink & cloud-placeholder safety |
 | **Offline Drives** | Online drives only | Compressed offline drive snapshots with instant offline browse & search |
 | **Sidebar & Chrome** | Separate Edit Layout & Settings buttons | Unified Arke logo menu (`Edit layout…` + `Settings`) and collapsible catalog sections |
+| **Search Box** | Behind a magnifier in the path box while tabs are in the title bar | A box of its own beside a path that leaves room, there and in Open / Save windows |
+| **Replacing an Install** | Installer only, for the same install mode | A downloaded `arke.exe` offers to take the installed one's place; the installer also replaces the other install mode's; broken taskbar pins are repaired |
+| **File List** | A few pixels between rows; pasted text becomes a file | Rows touch, as in File Explorer, and pasted text is left alone; both can be switched in Settings |
+| **Settings** | — | **New** badges on the fork's settings and a **Fork features** page |
 
 ### 1. Native Windows Open / Save File Dialog Replacement (`arke-dialog`)
 
@@ -89,7 +97,7 @@ Repository này là bản fork cá nhân từ [**Koimsurai/Arke**](https://githu
 
 ### So sánh nhanh với Arke gốc
 
-| Nhóm tính năng | Arke gốc (`Koimsurai/Arke`) | Bản fork này (`hoagio107/Arke`) |
+| Nhóm tính năng | Arke gốc (`Koimsurai/Arke`) | Bản fork này (`Smegoligga/Arke`) |
 | --- | --- | --- |
 | **Cửa sổ Open / Save Windows** | Chưa hỗ trợ (dùng hộp thoại mặc định của Windows) | COM proxy theo từng user (`arke-dialog`), hỗ trợ custom controls, nhúng sẵn DLL |
 | **Tags & Notes** | Chưa có | Tag 8 màu, hộp thoại Tag Picker, kéo-thả gắn tag vào sidebar, ghi chú file, lọc `tag:` / `note:` |
@@ -98,6 +106,10 @@ Repository này là bản fork cá nhân từ [**Koimsurai/Arke**](https://githu
 | **Tìm file trùng lặp** | Chưa có | Quét BLAKE3 3 giai đoạn đa luồng, tự bỏ qua hardlink NTFS & file cloud chưa tải |
 | **Ổ đĩa ngoại tuyến (Offline)** | Chỉ duyệt ổ đang kết nối | Lưu ảnh chụp nén (snapshot) ổ USB/ổ ngoài/NAS để duyệt và tìm kiếm khi rút ổ |
 | **Giao diện & Sidebar** | Nút Edit Layout & Settings tách rời | Gom gọn vào menu logo Arke (`Edit layout…` + `Settings`), thanh sidebar thu gọn mượt mà |
+| **Ô tìm kiếm** | Ẩn sau kính lúp trong ô đường dẫn khi thẻ nằm trên thanh tiêu đề | Ô riêng bên cạnh đường dẫn khi còn chỗ, cả trong cửa sổ Open / Save |
+| **Thay bản đã cài** | Chỉ bằng bộ cài, cùng kiểu cài đặt | `arke.exe` tải về đề nghị thay bản đã cài; bộ cài thay cả bản cài kiểu khác; tự sửa ghim taskbar bị hỏng |
+| **Danh sách tệp** | Có khoảng hở giữa các hàng; văn bản dán thành tệp | Các hàng nằm sát nhau như File Explorer, văn bản dán được bỏ qua; đổi lại được trong Cài đặt |
+| **Cài đặt** | — | Nhãn **Mới** cạnh cài đặt của fork và trang **Tính năng của bản fork** |
 
 ### 1. Dùng Arke cho cửa sổ Open / Save của Windows (`arke-dialog`)
 

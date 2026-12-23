@@ -22,6 +22,13 @@ fn set_density(cx: &mut VisualTestContext, density: Density) {
     cx.run_until_parked();
 }
 
+fn set_row_gap(cx: &mut VisualTestContext, on: bool) {
+    cx.update(|_, cx| {
+        SettingsStore::global(cx).update(cx, |s, cx| s.update(|st| st.row_gap = on, cx));
+    });
+    cx.run_until_parked();
+}
+
 fn drawn(cx: &mut VisualTestContext, selector: &'static str) -> Bounds<Pixels> {
     cx.debug_bounds(selector)
         .unwrap_or_else(|| panic!("{selector} not drawn"))
@@ -39,7 +46,7 @@ fn open_list(cx: &mut TestAppContext) -> (Entity<Explorer>, &mut VisualTestConte
     let view = ws.update(cx, |ws, _| ws.active_view().clone());
     wait_until(cx, &view, "load", loaded(r"C:\i"));
     cx.simulate_resize(gpui::size(px(1400.), px(800.)));
-    cx.run_until_parked();
+    set_row_gap(cx, true);
     (view, cx)
 }
 
@@ -143,5 +150,62 @@ fn the_left_inset_is_empty_space(cx: &mut TestAppContext) {
             "{density:?}: the marquee starts in the inset"
         );
         cx.simulate_click(beside(5.), Modifiers::none());
+    }
+}
+
+/// Without the gap (as Arke starts) the rows keep their height and place, their highlights fill
+/// them and touch, and a click at a row's very edge or a marquee takes the rows drawn there.
+#[gpui::test]
+fn rows_touch_without_the_gap(cx: &mut TestAppContext) {
+    assert!(!crate::settings::Settings::default().row_gap);
+    let (view, cx) = open_list(cx);
+    for (density, inset, _) in DENSITIES {
+        set_density(cx, density);
+        set_row_gap(cx, true);
+        let before = drawn(cx, "row-1");
+        set_row_gap(cx, false);
+        let (row0, row1) = (drawn(cx, "row-0"), drawn(cx, "row-1"));
+        let (wash0, wash1) = (drawn(cx, "row-wash-0"), drawn(cx, "row-wash-1"));
+        assert_eq!(row1, before, "{density:?}: rows stay where they were");
+        assert_eq!(wash0, row0, "{density:?}");
+        assert_eq!(wash1, row1, "{density:?}");
+        assert!(near(wash1.top() - wash0.bottom(), 0.), "{density:?}");
+        assert_eq!(theme::r_row(), px(0.), "{density:?}");
+
+        // Either side of the edge the two rows share.
+        let x = row0.left() + px(200.);
+        let mut picked = Vec::new();
+        for y in [row1.top() - px(1.), row1.top() + px(1.)] {
+            cx.simulate_click(point(x, y), Modifiers::none());
+            picked.push(view.update(cx, |v, _| selected_names(v)));
+        }
+        assert!(
+            picked.iter().all(|p| p.len() == 1),
+            "{density:?}: {picked:?}"
+        );
+        assert_ne!(picked[0], picked[1], "{density:?}");
+        // From beside row 0 to just inside row 2: three rows.
+        let beside = row0.left() - px(inset / 2.);
+        let end = point(x, row0.top() + row0.size.height * 2. + px(1.));
+        cx.simulate_click(
+            point(beside, row0.top() + row0.size.height * 5.5),
+            Modifiers::none(),
+        );
+        cx.simulate_mouse_down(
+            point(beside, row0.center().y),
+            MouseButton::Left,
+            Modifiers::none(),
+        );
+        cx.simulate_mouse_move(end, Some(MouseButton::Left), Modifiers::none());
+        cx.simulate_mouse_up(end, MouseButton::Left, Modifiers::none());
+        assert_eq!(
+            view.update(cx, |v, _| selected_names(v)).len(),
+            3,
+            "{density:?}"
+        );
+        cx.simulate_click(
+            point(beside, row0.top() + row0.size.height * 5.5),
+            Modifiers::none(),
+        );
     }
 }

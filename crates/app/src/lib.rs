@@ -139,6 +139,8 @@ mod quick_access;
 mod recycle_bin;
 mod redraw;
 mod remote_shell;
+#[cfg(windows)]
+mod replace_install;
 mod resident;
 mod resident_service;
 mod saved_workspaces;
@@ -236,6 +238,11 @@ pub fn run() -> std::process::ExitCode {
     if args.get(1).map(String::as_str) == Some(uninstall::ARG) {
         rust_i18n::set_locale(&platform::sys::ui_locale());
         return uninstall::run_cli(&args[2..]);
+    }
+    // Started plainly beside an installed Arke, it may take its place, and starts from there.
+    #[cfg(windows)]
+    if let Some(code) = replace_install::run_first(&args) {
+        return code;
     }
     #[cfg(windows)]
     if args.get(1).map(String::as_str) == Some(check_listing::ARG) {
@@ -705,6 +712,8 @@ fn app_main(mut args: Args) {
             follow_menu_learning(&store, cx);
             follow_start_menu_setting(&store, &services, cx);
             follow_pin_identity(&store, &services, cx);
+            #[cfg(windows)]
+            replace_install::repair_shortcuts();
         }
         // Global search: index only when enabled; not during benchmarks.
         if bench.is_none() {

@@ -1084,3 +1084,40 @@ fn the_drag_default_dropdown_shows_and_changes_the_setting(cx: &mut TestAppConte
         "Enter closes the list"
     );
 }
+
+/// The settings this fork adds are marked "New", and the "Fork features" page lists them with a
+/// button that goes to the setting and lights it.
+#[gpui::test]
+fn the_fork_page_leads_to_its_settings(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\o", vec![file("a.txt", 1)]);
+    let (ws, cx) = setup_workspace(cx, fs, r"C:\o");
+    cx.dispatch_action(crate::workspace::OpenSettings);
+    cx.simulate_resize(gpui::size(gpui::px(1200.), gpui::px(6000.)));
+    cx.run_until_parked();
+    settings_category(cx, &t!("settings.page_general"));
+    assert!(
+        cx.debug_bounds("fork-new").is_none(),
+        "none of these is new"
+    );
+    settings_category(cx, &t!("settings.page_browsing"));
+    assert!(cx.debug_bounds("fork-new").is_some());
+
+    settings_category(cx, &t!("fork.title"));
+    assert!(cx.debug_bounds("fork-new").is_none());
+    let row = cx
+        .debug_bounds("row-text Alternating row stripes")
+        .expect("listed");
+    // Its button, at the end of the row.
+    cx.simulate_click(
+        gpui::point(row.right() + crate::theme::s_16() * 2., row.center().y),
+        gpui::Modifiers::none(),
+    );
+    cx.run_until_parked();
+    let target = read_settings(&ws, cx, |p, _| p.search_target_for_test());
+    assert_eq!(
+        target,
+        Some((2, Some(t!("view.row_stripes").into_owned()))),
+        "on Browsing, lit"
+    );
+}

@@ -537,6 +537,8 @@ fn a_name_past_the_limit_is_cut_to_fit_and_long_paths_stay_whole(cx: &mut TestAp
     );
 
     let doc = PathBuf::from(&deep).join("abcdefg.docx");
+    // Another Enter, not the confirming one bouncing.
+    view.update(cx, |v, _| v.rename_confirmed = None);
     cx.simulate_keystrokes("end enter");
     wait_shell_in(cx, "opened by its whole path", || {
         shell.opened.lock().contains(&doc)
@@ -892,4 +894,36 @@ fn a_folder_still_being_copied_into_is_not_renamed(cx: &mut TestAppContext) {
         v.run_op(op, OpFollowUp::default(), cx);
     });
     wait_until(cx, &view, "renamed", |v| names(v) == ["Trip", "Trip (2)"]);
+}
+
+/// Enter confirms the new name and does nothing more, however long the key is held: the list has
+/// the focus by then, and the repeating key used to open the folder just renamed.
+#[gpui::test]
+fn enter_held_after_a_rename_opens_nothing(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    let root = if cfg!(windows) { r"C:\r" } else { "/r" };
+    fs.insert_dir(root, vec![dir("scans")]);
+    fs.insert_dir(Path::new(root).join("scans"), Vec::new());
+    let shell = Arc::new(FakeShell::default());
+    let (view, cx) = setup(cx, Arc::clone(&fs), Arc::clone(&shell), root);
+    wait_until(cx, &view, "load", loaded(root));
+
+    cx.simulate_keystrokes("home f2");
+    cx.simulate_input("patients");
+    cx.simulate_keystrokes("enter");
+    assert!(view.update(cx, |v, _| v.renaming.is_none()), "confirmed");
+    let enter = |is_held| gpui::KeyDownEvent {
+        keystroke: gpui::Keystroke::parse("enter").unwrap(),
+        is_held,
+        prefer_character_input: false,
+    };
+    cx.simulate_event(enter(true));
+    cx.simulate_event(enter(false));
+    view.update(cx, |v, _| {
+        assert_eq!(
+            v.current_path(),
+            Some(Path::new(root)),
+            "still in the folder"
+        );
+    });
 }

@@ -769,6 +769,10 @@ impl Shell for SystemShell {
         super::clipboard::has_files()
     }
 
+    fn clipboard_has_picture(&self) -> bool {
+        super::clipboard::has_picture()
+    }
+
     fn clipboard_has_data(&self) -> bool {
         super::clipboard::has_data()
     }

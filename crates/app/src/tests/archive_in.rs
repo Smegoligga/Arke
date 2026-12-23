@@ -678,6 +678,10 @@ fn a_zip_takes_and_gives_what_is_pasted(cx: &mut TestAppContext) {
 
     *world.shell.clipboard.lock() = None;
     *world.shell.clock.lock() = Some(NOW);
+    cx.update(|_, cx| {
+        crate::settings::SettingsStore::global(cx)
+            .update(cx, |s, cx| s.update(|st| st.paste_text_as_file = true, cx));
+    });
     *world.shell.data_clipboard.lock() = Some(ClipboardData::Text("some words".to_owned()));
     cx.simulate_keystrokes("ctrl-v");
     let name = "Pasted 2026-12-06 153012.txt";

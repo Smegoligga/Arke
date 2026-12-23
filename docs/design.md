@@ -102,6 +102,7 @@ in the module that needs it.
 | `dropdown_button`, `Dropdown` and `DropdownOption` | button 32, at least 148 wide; rows as `MenuRow` | Button outlined in `line_strong`, `wash_strong` while its list is open; the chosen option checked in the accent and bold, one that changes nothing now `text_disabled` |
 | `Card` | rows `s_16` by `s_12` | A heading (card heading role) and description over a box on `card` with a hairline |
 | `Keycap` | 12 px text | `wash_strong` block, muted text |
+| `Badge` | 11 px text, `R_FULL` | `signal_wash` pill, `signal` text; beside a name ("New"), never a control |
 | `field_frame`, `search_frame` | 32 | Rest: `wash` and `line` (a search box hides its line until something is typed); focused: `surface` and `signal_line` |
 | `Dialog`, `DialogButtons` | 420 or 520 wide | See below |
 

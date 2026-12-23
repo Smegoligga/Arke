@@ -88,10 +88,7 @@ impl Explorer {
     /// Not while searching or filtering (the keys go to the search box) nor under a dialog over
     /// the list; there the input method stays off in the list, as before.
     fn takes_composed_text(&self) -> bool {
-        self.model.is_some()
-            && !self.search.mode
-            && !self.is_filtering()
-            && !self.confirm_dialog.is_open()
+        self.model.is_some() && self.letters_select() && !self.confirm_dialog.is_open()
     }
 
     /// A probe in the cursor item that notes where it is drawn, for the composition box and the

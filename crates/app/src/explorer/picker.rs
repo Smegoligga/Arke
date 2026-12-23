@@ -53,6 +53,12 @@ impl PickerFilter {
 }
 
 impl Explorer {
+    /// Whether letters typed in the list select by name. Text in the search box takes them
+    /// instead; the picker's file-type filter doesn't, though it also makes `is_filtering` true.
+    pub(super) fn letters_select(&self) -> bool {
+        !self.search.mode && self.query.trim().is_empty()
+    }
+
     /// Configures this pane for Arke's Open / Save picker window.
     pub(crate) fn set_picker_mode(
         &mut self,

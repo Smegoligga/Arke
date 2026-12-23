@@ -106,7 +106,10 @@ impl Explorer {
                 }),
             )
             .w_full()
-            .map(|d| Self::search_box_presses(d, collapsed, summary, !in_path, cx))
+            .map(|d| {
+                let moves_window = !in_path && !self.display.search_in_path;
+                Self::search_box_presses(d, collapsed, summary, moves_window, cx)
+            })
             .overflow_hidden()
             .when(collapsed, |d| {
                 d.tooltip_below(if self.query.is_empty() {
@@ -277,7 +280,7 @@ impl Explorer {
     pub(in crate::explorer) fn can_paste_here(&self) -> bool {
         match self.display_path() {
             Some(dir) => self.can_paste_into(dir),
-            None => self.services.shell.clipboard_can_paste(),
+            None => self.has_paste(),
         }
     }
 
@@ -765,7 +768,8 @@ impl Explorer {
             more: f32::from(theme::h_ctl_sm() + theme::s_4()),
             info,
         };
-        let path = self.path_bar.slot.get();
+        // With the search box beside the path in it, if there is one.
+        let path = self.path_bar.room.get();
         if path <= px(0.) {
             let needs = if self.pane.split { 600. } else { 720. };
             let room = if selecting && self.measured.paper_width < theme::scaled_px(needs) {
@@ -816,7 +820,7 @@ impl Explorer {
     pub(crate) fn row_debug_for_test(&self) -> String {
         format!(
             "path slot {:?}, info {:?}, tools {:?}; {:?}",
-            self.path_bar.slot.get(),
+            self.path_bar.room.get(),
             self.row_slots.info.get(),
             self.row_slots.tools.get(),
             self.row_fold,

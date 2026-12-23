@@ -1,0 +1,53 @@
+# Builds Arke for Windows (x64) from main and puts the program and its installer on the releases
+# page. Not signed for Arke's own updater: these are downloaded by hand.
+name: windows build
+
+on:
+  push:
+    branches: [main, fork]
+    paths-ignore: ["**.md", ".changeset/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: windows-build
+          workspaces: ". -> target/dist"
+      - uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2.90.3
+        with:
+          tool: cargo-about
+      - name: add 32-bit x86 target for WOW64 dialog proxy
+        run: rustup target add i686-pc-windows-msvc
+      - name: install Inno Setup
+        uses: ./.github/actions/install-inno-setup # zizmor: ignore[self-repository] actionlint does not accept $/ yet; the checkout above is this commit
+      - name: build
+        shell: bash
+        env:
+          ARKE_REQUIRE_SETUP: "1"
+        run: cargo xtask build nightly --arch x64
+      - name: put on the releases page
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: build-${{ github.run_number }}
+          SHA: ${{ github.sha }}
+        run: |
+          gh release create "$TAG" dist/arke-*.exe dist/THIRD_PARTY_LICENSES.md \
+            --target "$SHA" --prerelease --title "Windows build $GITHUB_RUN_NUMBER" \
+            --notes "Built from $SHA. The -setup.exe file installs Arke, the other one runs by itself."

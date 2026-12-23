@@ -48,6 +48,7 @@ mod context_menu;
 mod dialog;
 mod exclude_box;
 mod files;
+mod fork;
 mod general;
 mod registry;
 mod reset;

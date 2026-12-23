@@ -2039,8 +2039,8 @@ impl Shell for RemoteShell {
     fn clipboard_has_files(&self) -> bool {
         self.inner.clipboard_has_files()
     }
-    fn clipboard_can_paste(&self) -> bool {
-        self.inner.clipboard_can_paste()
+    fn clipboard_has_picture(&self) -> bool {
+        self.inner.clipboard_has_picture()
     }
     fn clipboard_has_data(&self) -> bool {
         self.inner.clipboard_has_data()

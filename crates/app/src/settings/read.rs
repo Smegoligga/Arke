@@ -104,7 +104,8 @@ settings! {
         insecure_http dav_redirects place_names favorite_names favorite_files hidden_places sidebar_collapsed
         sidebar_peek sidebar_follow
         layout_tip_seen font background_image background_opacity ui_scale sidebar_width
-        sidebar_split show_hidden show_extensions show_thumbnails hide_grid_names row_stripes network_thumbnails
+        sidebar_split show_hidden show_extensions show_thumbnails hide_grid_names row_stripes row_gap paste_text_as_file
+        network_thumbnails
         sort_descending default_icon_size remember_folder_views keep_running open_folders_in_arke
         win_e_opens_arke replace_file_dialogs dialog_windows_apps dialog_folders
         dialog_last_folders picker_size dialog_show_sidebar dialog_show_tabs dialog_full_toolbar

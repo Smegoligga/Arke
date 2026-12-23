@@ -1506,9 +1506,10 @@ pub(crate) trait Shell: Send + Sync + 'static {
     fn clipboard_has_data(&self) -> bool {
         false
     }
-    /// Whether Paste has something to paste: files, a picture or text. UI thread safe.
-    fn clipboard_can_paste(&self) -> bool {
-        self.clipboard_has_files() || self.clipboard_has_data()
+    /// Whether the clipboard has a picture, as [`Shell::clipboard_has_data`] checks it. UI thread
+    /// safe.
+    fn clipboard_has_picture(&self) -> bool {
+        false
     }
     /// The picture or text on the clipboard (#675); `None` if there is neither. Background thread.
     fn clipboard_data(&self) -> Result<Option<ClipboardData>, ShellError> {

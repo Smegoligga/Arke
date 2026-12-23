@@ -197,6 +197,12 @@ pub(crate) fn has_files() -> bool {
     formats::offers_files(&SNAPSHOT.lock().types)
 }
 
+/// Whether the clipboard offers a picture. The types only, without waiting: any thread.
+pub(crate) fn has_picture() -> bool {
+    ask_to_look();
+    formats::offers_picture(&SNAPSHOT.lock().types)
+}
+
 /// Whether the clipboard offers a picture or text. The types only, without waiting: any thread.
 pub(crate) fn has_data() -> bool {
     ask_to_look();

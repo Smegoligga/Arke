@@ -10,6 +10,11 @@ Nothing unless you ask. This page lists what each choice changes and how it is u
   off.
 - "Start when I sign in to Windows" is a shortcut in your Startup folder, and "Show Arke in the Start
   menu" one in your Start menu folder.
+- A taskbar pin or Start menu shortcut that started an Arke that is gone (moved, deleted, or replaced
+  by an update) is pointed at the Arke that runs. No other shortcut is changed, and no pin is made or
+  removed. Not in portable mode.
+- An `arke.exe` started from another folder than the installed one asks once whether to take its place.
+  With your Yes the installed program file is replaced; everything else stays as it was.
 - Passwords for SFTP, WebDAV and FTP locations go to Windows Credential Manager, and only when you tick
   "Remember".
 

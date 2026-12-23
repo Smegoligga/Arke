@@ -220,6 +220,11 @@ pub(super) fn note(title: &str, desc: Option<&str>) -> Option<usize> {
     })
 }
 
+/// Whether rows are being collected for a search now, rather than a page drawn.
+pub(super) fn collecting() -> bool {
+    BUILD.with_borrow(|b| b.rows.is_some())
+}
+
 /// The rows noted since [`Search::begin`] (none unless searching).
 pub(super) fn finish() -> Vec<Row> {
     BUILD.with_borrow_mut(|b| {
@@ -650,6 +655,11 @@ impl SettingsPanel {
         let Some(hit) = self.search.hits.borrow().get(ix).cloned() else {
             return;
         };
+        self.go_to(&hit, window, cx);
+    }
+
+    /// Shows the page of `hit` with its row scrolled into view and lit, and empties the box.
+    pub(super) fn go_to(&mut self, hit: &Row, window: &mut Window, cx: &mut Context<Self>) {
         self.category = hit.page;
         self.dropdown = None;
         crate::components::Switch::settle();

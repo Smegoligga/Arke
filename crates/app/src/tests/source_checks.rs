@@ -203,11 +203,12 @@ fn ui_text_comes_from_locales() {
 #[test]
 fn code_stays_in_its_layer() {
     // Declared under `#[cfg(windows)]` (or testing Windows behavior) and calling the Windows layer
-    // directly by nature: the uninstaller, the legacy tools, the conversion of the windows crate's
+    // directly by nature: the uninstaller, the offer to replace an installed Arke, the legacy tools, the conversion of the windows crate's
     // error, and tests of the Windows code.
     const WINDOWS_ONLY: &[&str] = &[
         "app/legacy_tools.rs",
         "app/uninstall.rs",
+        "app/replace_install.rs",
         "app/shell.rs",
         "app/tests/live_preview_save.rs",
         "app/tests/live_recycle.rs",
@@ -1209,6 +1210,10 @@ const SHARED_STATE: &[(&str, &str)] = &[
         "platform/windows.rs IDENTITY",
         "the taskbar identity, read once",
     ),
+    (
+        "platform/windows.rs PINS",
+        "held while the taskbar pins are read and written; never drawn",
+    ),
     ("platform/windows.rs LAST", "log-once guard; never drawn"),
     (
         "platform/windows.rs ROOTS",
@@ -1550,6 +1555,10 @@ const SHARED_STATE: &[(&str, &str)] = &[
     (
         "workspace.rs PIN_FLASH_SERIAL",
         "set with the settings change the sidebar follows; the flash then animates itself",
+    ),
+    (
+        "workspace/settings_panel/fork.rs BADGE",
+        "whether the Settings row being drawn is a fork's, set and read within one draw",
     ),
     (
         "workspace/settings_panel/registry.rs DEFAULTS",

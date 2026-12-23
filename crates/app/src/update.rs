@@ -685,6 +685,15 @@ pub(crate) fn put_in(new_exe: &Path) -> Result<PathBuf, UpdateError> {
     Ok(me)
 }
 
+/// Puts a copy of the program `new_exe` where another Arke's, `exe`, is (`replace_install.rs`),
+/// which goes at once unless something still runs from it.
+#[cfg(windows)]
+pub(crate) fn replace(new_exe: &Path, exe: &Path) -> Result<(), UpdateError> {
+    swap_in(new_exe, exe)?;
+    let _ = std::fs::remove_file(old_path(exe));
+    Ok(())
+}
+
 /// Puts `new_exe` where `exe` is, keeping the old one as `.old`. The slow copy goes to a file next
 /// to it first, so what's left between the two renames is a moment, not the copy: this also runs
 /// while Windows shuts down, which may end Arke at any point. A release tarball gives its program

@@ -280,6 +280,8 @@ pub(super) struct PathBar {
     pub(super) home: Option<FocusHandle>,
     /// Width of the title bar slot the bar fills.
     pub(super) slot: SlotWidth,
+    /// The room the bar shares with the search box beside it (`side_search.rs`).
+    pub(super) room: super::side_search::SideRoom,
 }
 
 impl PathBar {
@@ -294,6 +296,7 @@ impl PathBar {
             editing: false,
             home: None,
             slot: SlotWidth::default(),
+            room: super::side_search::SideRoom::default(),
         }
     }
 
@@ -1044,6 +1047,14 @@ impl Explorer {
         px(2.) + theme::s_4() * 2. + theme::s_20() * 3. + path_blank_min() + magnifier
     }
 
+    /// The bar's width with every level of the path in it.
+    pub(crate) fn path_width(&self, window: &Window) -> Pixels {
+        let (widths, _) = Self::crumb_widths(&self.display_crumbs(), window);
+        widths
+            .into_iter()
+            .fold(self.path_chrome(), |sum, w| sum + w)
+    }
+
     /// Segments to draw (index, name and path; None is the collapsed "…"), total count, the
     /// collapsed segments, and the least blank end after them.
     ///
@@ -1166,7 +1177,7 @@ impl Explorer {
         )
         .absolute()
         .size_full();
-        div()
+        let path = div()
             .relative()
             .flex_1()
             .min_w_0()
@@ -1175,7 +1186,8 @@ impl Explorer {
             .items_center()
             .child(capture)
             .child(content)
-            .into_any_element()
+            .into_any_element();
+        self.beside_search(path, window, cx)
     }
 
     /// The › before the first segment: Home, Documents, the drives and network shares (#354).
@@ -1313,7 +1325,8 @@ impl Explorer {
             .map(|dir| Self::tail_chevron(dir, tail_open, cx));
         // Tabs in the title bar: the magnifier at the bar's end turns it into the search box.
         let magnifier =
-            (self.display.search_in_path && !on_home).then(|| Self::path_search_magnifier(cx));
+            (self.display.search_in_path && !on_home && self.side_search(window, cx).is_none())
+                .then(|| Self::path_search_magnifier(cx));
         // The bar fills its slot. Pointed at, its hairline shows, as a text box's at rest; the
         // crumbs light up inside it.
         bar.cursor_text()

@@ -35,6 +35,7 @@ impl TypeAhead {
             self.buffer.clear();
             self.spelled.clear();
         }
+        let starting = self.buffer.is_empty();
         self.last_input = Some(now);
         self.buffer.push_str(&text.to_lowercase());
 
@@ -49,8 +50,9 @@ impl TypeAhead {
             return find_prefix(entries, prefix, start)
                 .or_else(|| self.find_spelled(entries, prefix, start));
         }
-        // Otherwise search from the current item, inclusive, so typing more letters stays put.
-        let start = current.unwrap_or(0);
+        // A first letter goes on to the next match, as in File Explorer; more letters search from
+        // the current item, inclusive, so they stay put.
+        let start = current.map_or(0, |c| c + usize::from(starting));
         find_prefix(entries, &self.buffer, start).or_else(|| {
             let typed = std::mem::take(&mut self.buffer);
             let found = self.find_spelled(entries, &typed, start);
@@ -150,6 +152,20 @@ mod tests {
         // Starts over after the timeout.
         let later = now + Duration::from_secs(2);
         assert_eq!(t.input("C", later, &e, Some(1)), Some(3));
+    }
+
+    #[test]
+    fn a_first_letter_moves_on_from_a_matching_item() {
+        let e = list(&["alpha", "apple", "beta"]);
+        let mut t = TypeAhead::default();
+        assert_eq!(type_all(&mut t, &e, "a", Some(0)), Some(1));
+        t.reset();
+        // The last match wraps around, and an only match stays selected.
+        assert_eq!(type_all(&mut t, &e, "a", Some(1)), Some(0));
+        t.reset();
+        assert_eq!(type_all(&mut t, &e, "b", Some(2)), Some(2));
+        t.reset();
+        assert_eq!(type_all(&mut t, &e, "ap", Some(0)), Some(1));
     }
 
     fn type_all(

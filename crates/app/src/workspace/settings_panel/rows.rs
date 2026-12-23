@@ -13,7 +13,7 @@ use gpui::{
 };
 use rust_i18n::t;
 
-use super::{SettingsPanel, reset, search};
+use super::{SettingsPanel, fork, reset, search};
 use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
 pub(super) use crate::components::dropdown::{max_h as dropdown_max_h, min_w as dropdown_min_w};
@@ -355,7 +355,7 @@ pub(in crate::workspace) fn row_text(title: SharedString, desc: Option<AnyElemen
         .flex()
         .flex_col()
         .gap(theme::s_2())
-        .child(title)
+        .child(fork::with_badge(title))
         .children(desc)
 }
 

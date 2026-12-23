@@ -90,6 +90,7 @@ mod search_tokens;
 mod selection;
 mod selection_totals;
 mod shelf_ops;
+mod side_search;
 pub(crate) mod similar;
 pub(crate) mod sizes;
 mod sort_filter;
@@ -1231,6 +1232,8 @@ pub(crate) struct Explorer {
     /// A rename sent and not finished yet, and whether the item was opened meanwhile
     /// (`ops.rs`).
     rename_in_flight: Option<ops::RenameInFlight>,
+    /// When Enter last confirmed a rename: the same press, held or bouncing, opens nothing.
+    pub(crate) rename_confirmed: Option<Instant>,
     /// The context menu: open, made on a right press and waiting for the release, or fading
     /// out (`menu.rs` keeps it).
     pub(crate) context_menu: menu::Menus,
@@ -1375,6 +1378,8 @@ pub(crate) struct DisplayPrefs {
     pub(crate) hide_grid_names: bool,
     /// Alternating subtle row stripes in Details view (settings).
     pub(crate) row_stripes: bool,
+    /// Paste makes a file of text (`paste_data.rs`).
+    pub(crate) paste_text: bool,
     /// Read images and exe icons on network locations too (settings, off by default).
     pub(crate) network_thumbnails: bool,
     /// Names given to mapped drives and network places (settings), shown for their roots.
@@ -1405,6 +1410,7 @@ impl DisplayPrefs {
             show_thumbnails: settings.show_thumbnails,
             hide_grid_names: settings.hide_grid_names,
             row_stripes: settings.row_stripes,
+            paste_text: settings.paste_text_as_file,
             network_thumbnails: settings.network_thumbnails,
             place_names: settings.place_names.clone(),
             language: crate::settings::Language::System,
@@ -1651,6 +1657,7 @@ impl Explorer {
             owner: Self::owner_from(window),
             renaming: None,
             rename_in_flight: None,
+            rename_confirmed: None,
             context_menu: menu::Menus::default(),
             archives: menu::Archives::new(),
             awaited: ops::Awaited::new(),
@@ -1819,6 +1826,7 @@ impl Explorer {
         self.display.show_thumbnails = settings.show_thumbnails;
         self.display.hide_grid_names = settings.hide_grid_names;
         self.display.row_stripes = settings.row_stripes;
+        self.display.paste_text = settings.paste_text_as_file;
         self.display.network_thumbnails = settings.network_thumbnails;
         self.display.place_names = settings.place_names.clone();
         self.tree_setting(settings.details_tree);

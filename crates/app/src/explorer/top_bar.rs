@@ -18,7 +18,8 @@
 //! the magnifier or Ctrl+F turns the same box, at the same width, into the search box, with the
 //! scope chip at its start and a × at its end that clears the search and brings the path back.
 //! While it holds a query it stays the search; Esc in the empty box or Ctrl+L goes back to the
-//! path. Each pane of a split has its own.
+//! path. Each pane of a split has its own. A path short enough to leave room gets a search box of
+//! its own beside it instead (`explorer/side_search.rs`).
 //!
 //! Pane row (the first row of each pane's paper): Up, the path bar, the folder's or the
 //! selection's buttons, and the view buttons. What the pane is filtered or searched for shows in
@@ -303,7 +304,7 @@ impl Explorer {
 
     /// Width the search box needs to show all its text and tokens with its magnifier, clear
     /// button and scope chip (zero while empty).
-    fn search_content_width(&self, window: &Window, cx: &gpui::App) -> Pixels {
+    pub(super) fn search_content_width(&self, window: &Window, cx: &gpui::App) -> Pixels {
         let input = self.filter_input.read(cx);
         let text = input.text();
         if text.is_empty() && self.filter_terms.is_empty() {
@@ -776,6 +777,10 @@ impl Explorer {
     /// Left with nothing in it, it goes back to the path.
     fn path_shows_search(&self, window: &Window, cx: &gpui::App) -> bool {
         if !self.display.search_in_path || self.path_bar.editing {
+            return false;
+        }
+        // It has a box of its own beside the path.
+        if self.side_search(window, cx).is_some() {
             return false;
         }
         let in_use = self.search_box_state(window, cx) == SearchBox::Typing

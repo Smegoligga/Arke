@@ -30,6 +30,15 @@ fn open_folder(
 }
 
 /// What the fake shell was asked to fill new files with.
+/// Turns "Save pasted text as a file" on, which is off to begin with.
+fn save_text(cx: &mut VisualTestContext) {
+    cx.update(|_, cx| {
+        crate::settings::SettingsStore::global(cx)
+            .update(cx, |s, cx| s.update(|st| st.paste_text_as_file = true, cx));
+    });
+    cx.run_until_parked();
+}
+
 fn filled(shell: &FakeShell) -> Vec<(PathBuf, NewFill)> {
     shell.filled.lock().clone()
 }
@@ -40,7 +49,7 @@ fn a_picture_is_pasted_as_a_png_and_selected(cx: &mut TestAppContext) {
     let (shell, view, cx) = open_folder(cx, vec![file("a.txt", 1)]);
     let png = b"\x89PNG\r\n\x1a\nrest".to_vec();
     *shell.data_clipboard.lock() = Some(ClipboardData::Png(png.clone()));
-    assert!(shell.clipboard_can_paste(), "Paste is offered");
+    assert!(can_paste(&shell), "Paste is offered");
 
     cx.simulate_keystrokes("ctrl-v");
     wait_until(cx, &view, "the picture is listed", |v| {
@@ -97,9 +106,10 @@ fn a_bitmap_is_pasted_as_a_png(cx: &mut TestAppContext) {
 #[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn text_is_pasted_as_a_utf8_txt(cx: &mut TestAppContext) {
     let (shell, view, cx) = open_folder(cx, vec![]);
+    save_text(cx);
     *shell.data_clipboard.lock() = Some(ClipboardData::Text("héllo 世界".into()));
     assert!(!shell.clipboard_has_files(), "only text is on it");
-    assert!(shell.clipboard_can_paste(), "Paste is offered");
+    assert!(can_paste(&shell), "Paste is offered");
 
     cx.simulate_keystrokes("ctrl-v");
     wait_until(cx, &view, "the text file is listed", |v| {
@@ -126,6 +136,7 @@ fn a_taken_name_is_numbered(cx: &mut TestAppContext) {
             file("Pasted 2026-12-06 153012 (2).txt", 1),
         ],
     );
+    save_text(cx);
     *shell.data_clipboard.lock() = Some(ClipboardData::Text("again".into()));
 
     cx.simulate_keystrokes("ctrl-v");
@@ -146,6 +157,7 @@ fn a_taken_name_is_numbered(cx: &mut TestAppContext) {
 fn files_on_the_clipboard_still_paste_files(cx: &mut TestAppContext) {
     let (shell, view, cx) = open_folder(cx, vec![]);
     // Files and text together, as some programs copy them: the files win.
+    save_text(cx);
     *shell.data_clipboard.lock() = Some(ClipboardData::Text("a path".into()));
     *shell.clipboard.lock() = Some((
         ClipboardFiles {
@@ -179,6 +191,7 @@ fn a_folders_menu_pastes_data_into_that_folder(cx: &mut TestAppContext) {
     *shell.clock.lock() = Some(NOW);
     *shell.data_clipboard.lock() = Some(ClipboardData::Text("x".into()));
     let (view, cx) = setup(cx, fs, Arc::clone(&shell), r"C:\p");
+    save_text(cx);
     wait_until(cx, &view, "load", loaded(r"C:\p"));
 
     right_click(&view, cx, Some(0));
@@ -206,7 +219,7 @@ fn a_folders_menu_pastes_data_into_that_folder(cx: &mut TestAppContext) {
 #[gpui::test]
 fn an_empty_clipboard_offers_no_paste_and_makes_nothing(cx: &mut TestAppContext) {
     let (shell, view, cx) = open_folder(cx, vec![]);
-    assert!(!shell.clipboard_can_paste());
+    assert!(!can_paste(&shell));
     cx.simulate_keystrokes("ctrl-v");
     cx.run_until_parked();
     // The paste runs as before (and says there is nothing to paste); no file is made for it.
@@ -226,6 +239,7 @@ fn an_empty_clipboard_offers_no_paste_and_makes_nothing(cx: &mut TestAppContext)
 #[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn undo_removes_the_pasted_file(cx: &mut TestAppContext) {
     let (shell, view, cx) = open_folder(cx, vec![]);
+    save_text(cx);
     *shell.data_clipboard.lock() = Some(ClipboardData::Text("x".into()));
     cx.simulate_keystrokes("ctrl-v");
     wait_until(cx, &view, "the text file is listed", |v| {
@@ -240,4 +254,30 @@ fn undo_removes_the_pasted_file(cx: &mut TestAppContext) {
             r"C:\p\Pasted 2026-12-06 153012.txt"
         )])]
     );
+}
+
+/// Text is left alone unless the setting is on: Ctrl+V makes nothing and says nothing, and Paste
+/// isn't offered. Pictures are pasted either way.
+#[gpui::test]
+fn text_is_left_alone_by_default(cx: &mut TestAppContext) {
+    let (shell, view, cx) = open_folder(cx, vec![]);
+    *shell.data_clipboard.lock() = Some(ClipboardData::Text("a line".into()));
+    cx.simulate_keystrokes("ctrl-v");
+    cx.run_until_parked();
+    assert!(shell.ops().is_empty(), "{:?}", shell.ops());
+    assert!(filled(&shell).is_empty());
+    view.update(cx, |v, _| {
+        assert_eq!(v.running.count(), 0, "no job was started");
+        assert!(!v.can_paste_into(Path::new(r"C:\p")));
+    });
+    *shell.data_clipboard.lock() = Some(ClipboardData::Png(vec![1]));
+    view.update(cx, |v, _| assert!(v.can_paste_into(Path::new(r"C:\p"))));
+    *shell.data_clipboard.lock() = Some(ClipboardData::Text("a line".into()));
+    save_text(cx);
+    view.update(cx, |v, _| assert!(v.can_paste_into(Path::new(r"C:\p"))));
+}
+
+/// Whether Paste has something to paste, as `can_paste_here` asks it.
+fn can_paste(shell: &FakeShell) -> bool {
+    shell.clipboard_has_files() || shell.clipboard_has_data()
 }

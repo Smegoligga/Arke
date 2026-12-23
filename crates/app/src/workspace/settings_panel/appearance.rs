@@ -16,7 +16,7 @@ use rust_i18n::t;
 
 use super::rows::{
     OptionFont, Ui, card, choice, choice_with, expander, row, row_over, set, sub_row, sub_row_with,
-    text_button,
+    switch, text_button,
 };
 use super::tiles::{
     Held, THEME_TILE, mode_tiles, pick, radio_group, swatch, swatch_ring, swatch_size,
@@ -231,6 +231,15 @@ pub(super) fn density(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElemen
             |st, v| st.density = v,
             p.ui,
         ),
+    )
+}
+
+/// "Gap between rows": a few pixels between the highlights of the file list's rows.
+pub(super) fn row_gap(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
+    sub_row_with(
+        t!("fork.row_gap"),
+        Some(t!("fork.row_gap_desc")),
+        switch("row-gap", p.s.row_gap, |st| st.row_gap = !st.row_gap),
     )
 }
 

@@ -1147,6 +1147,11 @@ pub(crate) struct Settings {
     pub(crate) hide_grid_names: bool,
     /// Draw subtle alternating row stripes behind odd rows in Details view.
     pub(crate) row_stripes: bool,
+    /// A few pixels between the highlights of neighbouring rows; off, rows touch as in File
+    /// Explorer. The rows' height is the density's either way.
+    pub(crate) row_gap: bool,
+    /// Paste makes a `.txt` of text on the clipboard. Off, only pictures become files.
+    pub(crate) paste_text_as_file: bool,
     /// Thumbnails on network locations too (shares and mapped drives; never SFTP, WebDAV, FTP or
     /// phones). Reads the files from the server, through the network lane (`media.rs`). On by
     /// default since settings version 4 ([`Settings::migrate_to_4`] switched it on once for older
@@ -1487,6 +1492,8 @@ impl Default for Settings {
             show_thumbnails: true,
             hide_grid_names: false,
             row_stripes: false,
+            row_gap: false,
+            paste_text_as_file: false,
             network_thumbnails: true,
             sort_by: SortBy::default(),
             sort_descending: false,

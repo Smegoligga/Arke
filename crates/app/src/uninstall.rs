@@ -157,7 +157,7 @@ impl Machine {
 }
 
 /// The installer's entry in Settings > Apps (`AppId` in `installer/arke.iss`).
-const SETUP_UNINSTALL_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\{3593FF9D-559F-4CAF-98F5-21A310C846D4}_is1";
+pub(crate) const SETUP_UNINSTALL_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\{3593FF9D-559F-4CAF-98F5-21A310C846D4}_is1";
 
 /// Other copies of Arke this user has: installed by the installer (for this user or for all
 /// users), by winget or by Scoop, in the usual per-user folder, or running now in this session
@@ -742,7 +742,7 @@ fn wait_for_exit(pid: u32) {
 }
 
 /// A message box from this windowless process. Returns whether the user chose Yes (or OK).
-fn message_box(text: &str, ask: bool, warning: bool) -> bool {
+pub(crate) fn message_box(text: &str, ask: bool, warning: bool) -> bool {
     use windows::Win32::UI::WindowsAndMessaging::{
         IDOK, IDYES, MB_DEFBUTTON2, MB_ICONINFORMATION, MB_ICONWARNING, MB_OK, MB_SETFOREGROUND,
         MB_YESNO, MessageBoxW,

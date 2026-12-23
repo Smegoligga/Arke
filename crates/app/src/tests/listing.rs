@@ -1802,3 +1802,46 @@ fn the_hidden_hint_names_the_key_it_has_now(cx: &mut TestAppContext) {
         "no key, no hint: {cleared}"
     );
 }
+
+/// The Open / Save picker's file-type filter leaves type-to-select on; text in the search box
+/// still takes the letters.
+#[gpui::test]
+fn type_ahead_works_under_the_picker_file_type_filter(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    let root = if cfg!(windows) { r"C:\root" } else { "/root" };
+    fs.insert_dir(
+        root,
+        vec![
+            file("alpha.stl", 1),
+            file("apple.stl", 1),
+            file("beta.txt", 1),
+            file("bravo.stl", 1),
+        ],
+    );
+    let (view, cx) = setup(cx, fs, Arc::default(), root);
+    wait_until(cx, &view, "load the folder", loaded(root));
+    view.update(cx, |v, cx| {
+        let filter = crate::explorer::PickerFilter {
+            folders_only: false,
+            spec: "*.stl".to_owned(),
+        };
+        v.set_picker_mode(filter, false, cx);
+    });
+    wait_until(cx, &view, "filter to .stl", |v| {
+        v.view().is_some_and(|list| list.len() == 3)
+    });
+
+    cx.simulate_keystrokes("down");
+    cx.simulate_keystrokes("a");
+    assert_eq!(
+        view.update(cx, |v, _| selected_name(v)).as_deref(),
+        Some("apple.stl")
+    );
+    // A pause ends the name being typed: the next letter starts a new one.
+    std::thread::sleep(Duration::from_millis(1100));
+    cx.simulate_keystrokes("b");
+    assert_eq!(
+        view.update(cx, |v, _| selected_name(v)).as_deref(),
+        Some("bravo.stl")
+    );
+}

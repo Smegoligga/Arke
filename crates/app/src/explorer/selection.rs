@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use arke_core::{Entry, NavKind, SearchHit, Selection};
 use gpui::{App, Context, KeyDownEvent, MouseDownEvent, Pixels, ScrollStrategy, Window};
@@ -659,12 +659,25 @@ impl Explorer {
         }
     }
 
+    /// Whether the Enter being handled is still the one that confirmed a rename. The list has the
+    /// focus by then, so the key repeating, or bouncing, would open what was just renamed.
+    fn is_enter_of_rename(&self, window: &Window) -> bool {
+        const BOUNCE: Duration = Duration::from_millis(300);
+        window.key_event_is_held()
+            || self
+                .rename_confirmed
+                .is_some_and(|at| at.elapsed() < BOUNCE)
+    }
+
     pub(super) fn open_selected(
         &mut self,
         _: &OpenSelected,
-        _: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.is_enter_of_rename(window) {
+            return;
+        }
         // "Similar results" isn't an item: Enter opens or closes them.
         if self.similar_focused() {
             self.toggle_similar(cx);
@@ -702,9 +715,12 @@ impl Explorer {
     pub(super) fn open_in_new_tab(
         &mut self,
         _: &OpenInNewTab,
-        _: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.is_enter_of_rename(window) {
+            return;
+        }
         let targets = self.menu_targets();
         if Self::open_folders_in_tabs(&targets, cx) {
             return;
@@ -1398,7 +1414,7 @@ impl Explorer {
         if text == " " && !self.typeahead.is_typing(Instant::now()) {
             return false;
         }
-        if self.search.mode || self.is_filtering() {
+        if !self.letters_select() {
             return false;
         }
         // The list on screen, so a match inside an expanded folder lands on its own row.

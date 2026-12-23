@@ -29,6 +29,11 @@
 ; a rename that failed left no Arke at all (#1723); and whatever runs from arke.exe had to be ended
 ; first, with the windows of the programs in Arke's menu helper (#1739). A running program can be
 ; renamed, and goes on with the file it started from.
+; An Arke installed the other way (for all users, while this one is for the current user, or the
+; other way round) isn't in the folder this one goes to. Setup offers to remove it once the new one is
+; in place, through its own uninstaller and with the settings kept (`RemoveOther`). The taskbar pins
+; and Start menu shortcuts that started an Arke that is gone then start this one
+; (`arke.exe --repair-shortcuts`, crates/app/src/replace_install.rs).
 ; When an update fails, the old version is there or goes back, and is started again. If no arke.exe
 ; can be had at all, folders are handed back to File Explorer. Setup's log is kept as
 ; setup-failed.log beside Arke's own log, and the download's signature is renamed to .failed: no
@@ -141,6 +146,13 @@ zhtw.KeepSettings=要保留 Arke 的設定、釘選的資料夾和工作區，�
 #if ZhCn
 zhcn.KeepSettings=要保留 Arke 的设置、固定的文件夹和工作区，下次安装时继续使用吗？
 #endif
+en.ReplaceOther=Arke is also installed here:%n%1%n%nReplace it with this one? Your settings, pinned folders and workspaces stay.
+#if ZhTw
+zhtw.ReplaceOther=Arke 也安裝在這裡：%n%1%n%n要用這個版本取代它嗎？你的設定、釘選的資料夾和工作區都會保留。
+#endif
+#if ZhCn
+zhcn.ReplaceOther=Arke 也安装在这里：%n%1%n%n要用这个版本替换它吗？你的设置、固定的文件夹和工作区都会保留。
+#endif
 
 [Tasks]
 ; Shortcuts are made on a first install only (`Updating`, #1712): Setup would otherwise tick this
@@ -201,6 +213,8 @@ var
   { An Arke of this install mode is there already (set before anything is installed: Setup writes
     its own entry at the end). }
   Updating: Boolean;
+  { The uninstaller of an Arke installed the other way, when the user wants it replaced. }
+  OtherUninstaller: String;
 
 function HasParam(Name: String): Boolean;
 begin
@@ -304,6 +318,66 @@ begin
     'Software\Classes\CLSID');
 end;
 
+{ Asks whether to replace an Arke installed the other way: for all users while this one is for the
+  current user, or the other way round. An update, and any silent run, leaves it alone. }
+procedure AskAboutOther;
+var
+  Root: Integer;
+  Dir, Uninstaller: String;
+begin
+  OtherUninstaller := '';
+  if WizardSilent then
+    Exit;
+  if IsAdminInstallMode then
+    Root := HKCU
+  else
+    Root := HKLM;
+  if not RegQueryStringValue(Root, UninstallKey, 'InstallLocation', Dir) then
+    Exit;
+  Dir := RemoveBackslashUnlessRoot(Dir);
+  Uninstaller := AddBackslash(Dir) + 'unins000.exe';
+  if (CompareText(Dir, RemoveBackslashUnlessRoot(ExpandConstant('{app}'))) = 0)
+    or not FileExists(Uninstaller) then
+    Exit;
+  if MsgBox(FmtMessage(CustomMessage('ReplaceOther'), [Dir]), mbConfirmation, MB_YESNO) = IDYES then
+    OtherUninstaller := Uninstaller;
+end;
+
+{ Removes the Arke the user wants replaced, through its own uninstaller, now that this one is in
+  place: what the two share (the settings, saved passwords, the search service) stays. It turns off
+  "Open folders in Arke" when that was its own; the settings file as it was goes back, and this Arke
+  registers itself again by it when it starts. Asks for an administrator when it needs one. }
+procedure RemoveOther;
+var
+  Settings, Saved: String;
+  Have: Boolean;
+  Code: Integer;
+begin
+  Settings := ExpandConstant('{userappdata}\Arke\settings.json');
+  Saved := ExpandConstant('{tmp}\settings.json');
+  Have := FileExists(Settings) and FileCopy(Settings, Saved, False);
+  if ShellExec('', OtherUninstaller, '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /KEEPSETTINGS', '',
+    SW_HIDE, ewWaitUntilTerminated, Code) then
+    Log(Format('The other Arke was removed: %d', [Code]))
+  else
+    Log(Format('The other Arke could not be removed: %d', [Code]));
+  if Have and not FileCopy(Saved, Settings, False) then
+    Log('The settings file from before could not be put back');
+end;
+
+{ The new Arke is in place. }
+procedure CurStepChanged(CurStep: TSetupStep);
+var
+  Code: Integer;
+begin
+  if (CurStep <> ssPostInstall) or not Installed then
+    Exit;
+  if OtherUninstaller <> '' then
+    RemoveOther;
+  { As the user whose pins they are, whatever Setup runs as. }
+  ExecAsOriginalUser(Exe, '--repair-shortcuts', '', SW_HIDE, ewWaitUntilTerminated, Code);
+end;
+
 { Ask a running Arke to quit. Nothing happens when none is running. }
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
@@ -320,6 +394,7 @@ begin
     { Returns once Arke is gone (up to 10 s). What still runs keeps the old file. }
     Exec(Exe, '--quit', '', SW_HIDE, ewWaitUntilTerminated, Code);
   end;
+  AskAboutOther;
 end;
 
 { The new program file is there as arke.exe.new (before [Run]): it takes the place of the old one if

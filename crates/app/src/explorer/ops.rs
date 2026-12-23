@@ -1954,10 +1954,14 @@ impl Explorer {
             self.paste_recycled(items, dest, cx);
             return;
         }
+        // Text that Paste doesn't make files of: nothing to do, and nothing to say.
+        if self.only_unwanted_text() {
+            return;
+        }
         // No files, but a picture or text: it becomes a new file here (#675). Only format checks
         // decide it; a server's or archive's folder is left out (it can't be filled in).
         if !self.services.shell.clipboard_has_files()
-            && self.services.shell.clipboard_has_data()
+            && self.pastes_data()
             && (!off_disk(&dest) || in_archive(&dest))
         {
             self.paste_data_as_file(&dest, cx);
@@ -2109,6 +2113,7 @@ impl Explorer {
                 names.collect()
             });
         let word = t!("ops.pasted_name").into_owned();
+        let with_text = self.display.paste_text;
         let shell = Arc::clone(&self.services.shell);
         let env = self.job_env(false, cx);
         let tx = self.events_tx.clone();
@@ -2122,24 +2127,25 @@ impl Explorer {
                 let entries = env.fs.read_dir(&dest).into_iter().flatten().flatten();
                 entries.map(|e| e.name.to_lowercase()).collect()
             });
-            let (name, bytes) = match super::paste_data::pasted_file(&*shell, &word, &existing) {
-                Ok(made) => made,
-                Err(error) => {
-                    deliver(
-                        &tx,
-                        AppEvent::OpFinished {
-                            verb,
-                            result: Err(error),
-                            follow: Box::new(OpFollowUp {
-                                dest: Some(dest),
-                                job,
-                                ..OpFollowUp::default()
-                            }),
-                        },
-                    );
-                    return;
-                }
-            };
+            let (name, bytes) =
+                match super::paste_data::pasted_file(&*shell, &word, with_text, &existing) {
+                    Ok(made) => made,
+                    Err(error) => {
+                        deliver(
+                            &tx,
+                            AppEvent::OpFinished {
+                                verb,
+                                result: Err(error),
+                                follow: Box::new(OpFollowUp {
+                                    dest: Some(dest),
+                                    job,
+                                    ..OpFollowUp::default()
+                                }),
+                            },
+                        );
+                        return;
+                    }
+                };
             let follow = OpFollowUp {
                 dest: Some(dest.clone()),
                 select: vec![Arc::from(name.as_str())],
@@ -2631,7 +2637,10 @@ impl Explorer {
             [
                 cx.subscribe_in(&input, window, |this, _, event: &InputEvent, window, cx| {
                     match event {
-                        InputEvent::Confirm => this.commit_rename(window, cx),
+                        InputEvent::Confirm => {
+                            this.rename_confirmed = Some(std::time::Instant::now());
+                            this.commit_rename(window, cx);
+                        }
                         InputEvent::Cancel => this.cancel_rename(window, cx),
                         InputEvent::Changed => this.rename_edited(cx),
                     }

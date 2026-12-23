@@ -1,27 +1,51 @@
 //! Paste with no files on the clipboard (#675): a picture becomes a `.png` and text a UTF-8
 //! `.txt` in the folder shown, named after the date and time. What is made here is only the
-//! name and the bytes; the file is created like any new file (`ops.rs`).
+//! name and the bytes; the file is created like any new file (`ops.rs`). Text is left alone unless
+//! Settings › Files says to make a file of it (`Settings::paste_text_as_file`).
 
 use std::collections::HashSet;
 use std::io::Cursor;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use super::Explorer;
 use crate::shell::{ClipboardData, Shell, ShellError};
+
+impl Explorer {
+    /// Whether Paste makes a file of what is on the clipboard besides files: a picture, or text
+    /// when the setting says so. A format check only.
+    pub(super) fn pastes_data(&self) -> bool {
+        let shell = &self.services.shell;
+        shell.clipboard_has_picture() || (self.display.paste_text && shell.clipboard_has_data())
+    }
+
+    /// Whether Paste has something to paste here: files, or what [`Self::pastes_data`] takes.
+    pub(super) fn has_paste(&self) -> bool {
+        self.services.shell.clipboard_has_files() || self.pastes_data()
+    }
+
+    /// Only text is on the clipboard, and Paste leaves it alone.
+    pub(super) fn only_unwanted_text(&self) -> bool {
+        self.services.shell.clipboard_has_data() && !self.has_paste()
+    }
+}
 
 /// The new file the clipboard's picture or text becomes: its name (free among `existing`, the
 /// lowercase names listed in the folder; numbered like a new text document when taken) and its
-/// bytes. `word` is the name's first word ("Pasted"). Reads the clipboard and encodes the
+/// bytes. `word` is the name's first word ("Pasted"); text is taken only `with_text`. Reads the clipboard and encodes the
 /// picture: background thread.
 pub(super) fn pasted_file(
     shell: &dyn Shell,
     word: &str,
+    with_text: bool,
     existing: &HashSet<String>,
 ) -> Result<(String, Vec<u8>), ShellError> {
     let data = shell.clipboard_data()?.ok_or(ShellError::ClipboardEmpty)?;
     let (ext, bytes) = match data {
         ClipboardData::Png(png) => ("png", trim_png(png)),
         ClipboardData::Dib(dib) => ("png", png_of_dib(&dib).ok_or(ShellError::ClipboardEmpty)?),
-        ClipboardData::Text(text) => ("txt", text.into_bytes()),
+        ClipboardData::Text(text) if with_text => ("txt", text.into_bytes()),
+        // A picture was offered that couldn't be read.
+        ClipboardData::Text(_) => return Err(ShellError::ClipboardEmpty),
     };
     let stem = format!("{word} {}", stamp(shell));
     let name = arke_core::path::unique_file_name(&stem, ext, |n| existing.contains(n));

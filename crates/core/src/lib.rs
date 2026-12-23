@@ -133,6 +133,7 @@ pub mod model;
 pub mod name_words;
 pub mod net;
 pub mod once;
+pub mod own_exe;
 pub mod path;
 pub mod pdf_text;
 pub mod photo_meta;

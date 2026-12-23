@@ -1,6 +1,6 @@
 //! Reusable controls drawn the way Arke draws them everywhere: buttons, icon buttons, links,
 //! toggles, switches, checkboxes, cards, menu rows, a dropdown's list, dialogs and their buttons,
-//! the segmented control, keycaps and the frames of text boxes.
+//! the segmented control, keycaps, badges and the frames of text boxes.
 //!
 //! Each one is built from explicit inputs (its text, icon, state and handlers) and reads nothing
 //! of the app: what it says comes from the caller, in the user's language, and what a click does
@@ -15,6 +15,7 @@
 //! ([`segment`]) are functions on the caller's own element, as what goes in them differs from
 //! place to place.
 
+pub mod badge;
 pub mod button;
 pub mod card;
 pub mod checkbox;
@@ -30,6 +31,7 @@ pub mod segmented;
 pub mod switch;
 pub mod toggle;
 
+pub use badge::Badge;
 pub use button::{Button, ButtonSize, ButtonVariant, uac_shield};
 pub use card::Card;
 pub use checkbox::{CheckState, Checkbox};

@@ -240,14 +240,8 @@ fn taskbar_identity() -> (&'static str, &'static Path) {
 /// Arke's Start menu shortcut. Follows `%APPDATA%`, so a test profile stays in its temp folder.
 /// Background thread.
 fn update_pinned_shortcuts() -> Result<usize, ShellError> {
-    let appdata = appdata()?;
-    let [taskbar, implicit] = app_id::pin_folders(&appdata);
-    let mut shortcuts = app_id::shortcuts_in(&taskbar, false);
-    shortcuts.extend(app_id::shortcuts_in(&implicit, true));
-    let start_menu = start_menu_shortcut(&appdata);
-    if start_menu.is_file() {
-        shortcuts.push(start_menu);
-    }
+    let _one_at_a_time = PINS.lock();
+    let shortcuts = pinned_shortcuts(&appdata()?);
     let (id, exe) = taskbar_identity();
     let done = app_id::update_shortcuts(&shortcuts, exe, id, &only_process_flags)?;
     app_id::announce(&done.updated);
@@ -257,6 +251,40 @@ fn update_pinned_shortcuts() -> Result<usize, ShellError> {
         shortcuts.len(),
         done.failed
     );
+    Ok(done.updated.len())
+}
+
+/// Held while the user's pins are read and written.
+static PINS: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
+
+/// The taskbar's pins, the shortcuts Windows made for pins, and Arke's Start menu shortcut.
+fn pinned_shortcuts(appdata: &Path) -> Vec<PathBuf> {
+    let [taskbar, implicit] = app_id::pin_folders(appdata);
+    let mut shortcuts = app_id::shortcuts_in(&taskbar, false);
+    shortcuts.extend(app_id::shortcuts_in(&implicit, true));
+    let start_menu = start_menu_shortcut(appdata);
+    if start_menu.is_file() {
+        shortcuts.push(start_menu);
+    }
+    shortcuts
+}
+
+/// Points the user's pins that start an Arke that is gone at this one
+/// ([`app_id::repoint_shortcuts`]). Background thread.
+pub(crate) fn repair_pinned_shortcuts() -> Result<usize, ShellError> {
+    let _one_at_a_time = PINS.lock();
+    let shortcuts = pinned_shortcuts(&appdata()?);
+    let (id, exe) = taskbar_identity();
+    let done = app_id::repoint_shortcuts(&shortcuts, exe, id, &only_process_flags)?;
+    app_id::announce(&done.updated);
+    if !done.updated.is_empty() || done.failed > 0 {
+        log::info!(
+            "taskbar pins: {} started an Arke that is gone and now start {}, {} could not be changed",
+            done.updated.len(),
+            exe.display(),
+            done.failed
+        );
+    }
     Ok(done.updated.len())
 }
 
@@ -1746,6 +1774,10 @@ impl Shell for WinShell {
 
     fn clipboard_has_files(&self) -> bool {
         fileops::clipboard_has_files()
+    }
+
+    fn clipboard_has_picture(&self) -> bool {
+        fileops::clipboard_has_picture()
     }
 
     fn clipboard_has_data(&self) -> bool {

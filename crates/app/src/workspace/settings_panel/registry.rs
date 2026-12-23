@@ -14,8 +14,8 @@ use rust_i18n::t;
 
 use super::rows::{group_with, needs};
 use super::{
-    Page, SettingsPanel, about, appearance, arrangement, context_menu, dialog, files, general,
-    reset, search, search_page, shortcuts, sorting, startup, tabs_sidebar,
+    Page, SettingsPanel, about, appearance, arrangement, context_menu, dialog, files, fork,
+    general, reset, search, search_page, shortcuts, sorting, startup, tabs_sidebar,
 };
 use crate::assets::Icon;
 use crate::settings::{HomePart, Settings};
@@ -37,6 +37,7 @@ pub(super) enum PageId {
     ContextMenu,
     Shortcuts,
     Integration,
+    Fork,
     About,
 }
 
@@ -56,7 +57,7 @@ pub(super) struct PageDef {
 
 /// The categories, in the order the list shows them; a line goes before the last one, which is
 /// about Arke rather than a setting.
-pub(super) const PAGES: [PageDef; 11] = [
+pub(super) const PAGES: [PageDef; 12] = [
     PageDef {
         id: PageId::General,
         title: "settings.page_general",
@@ -108,6 +109,11 @@ pub(super) const PAGES: [PageDef; 11] = [
         icon: Icon::WindowStart,
     },
     PageDef {
+        id: PageId::Fork,
+        title: fork::TITLE,
+        icon: Icon::Plus,
+    },
+    PageDef {
         id: PageId::About,
         title: "settings.about",
         icon: Icon::Info,
@@ -143,6 +149,7 @@ pub(super) enum GroupId {
     IntegrationNote,
     WindowsShell,
     Programs,
+    ForkFeatures,
     AboutHead,
     AboutRows,
     AboutAdvanced,
@@ -321,6 +328,7 @@ pub(super) static GROUPS: &[GroupDef] = &[
         PageId::Integration,
         Some("settings.group_programs"),
     ),
+    GroupDef::bare(GroupId::ForkFeatures, PageId::Fork),
     GroupDef::bare(GroupId::AboutHead, PageId::About),
     GroupDef::boxed(GroupId::AboutRows, PageId::About, None),
     GroupDef::boxed(
@@ -677,6 +685,15 @@ pub(super) static ROWS: &[Row] = &[
         &appearance::density_options(),
         &s.density
     ))),
+    Row::new(
+        (P::Appearance, G::Type, 35),
+        "row-gap",
+        "fork.row_gap",
+        appearance::row_gap,
+    )
+    .sub()
+    .words(&["spacing", "rows", "list", "padding", "explorer"])
+    .holds(on_off!(row_gap)),
     // Where the layout editor and the way back to the built-in arrangement can always be found,
     // whatever was hidden; the arrangement itself isn't a setting of any row (`layout.rs`).
     Row::new(
@@ -1176,6 +1193,14 @@ pub(super) static ROWS: &[Row] = &[
     )
     .holds(on_off!(verify_copies)),
     Row::new(
+        (P::FileOps, G::Copy, 50),
+        "paste-text",
+        "fork.paste_text",
+        files::paste_text,
+    )
+    .words(&["paste", "clipboard", "txt", "ctrl+v"])
+    .holds(on_off!(paste_text_as_file)),
+    Row::new(
         (P::FileOps, G::Delete, 10),
         "fast-recycle",
         "settings.fast_recycle",
@@ -1500,6 +1525,13 @@ pub(super) static ROWS: &[Row] = &[
         "plugin", "plugins", "psd", "psb", "ai", "cdr", "eps", "indd", "design", "3d", "stl",
         "obj", "glb", "dxf", "cad",
     ]),
+    // What this fork adds.
+    Row::new(
+        (P::Fork, G::ForkFeatures, 10),
+        "fork-features",
+        fork::TITLE,
+        fork::features,
+    ),
     // About and updates.
     Row::new(
         (P::About, G::AboutHead, 10),
@@ -1678,7 +1710,9 @@ fn draw_row(
         .map(|_| reset::Mark::new(row, row.modified(p.s), p.panel, cx));
     search::keywords(row.keywords);
     reset::begin(mark.clone());
+    fork::begin(row.key);
     let drawn = (row.draw)(p, cx);
+    fork::end();
     reset::end();
     search::keywords(&[]);
     Some(match mark {

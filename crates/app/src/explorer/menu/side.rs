@@ -241,7 +241,7 @@ impl Explorer {
     pub(crate) fn can_paste_into(&self, dest: &Path) -> bool {
         let shell = &self.services.shell;
         match site_of(dest) {
-            Site::Disk => shell.clipboard_can_paste(),
+            Site::Disk => self.has_paste(),
             // It can't be filled in with a picture or text; a device only where it takes files.
             Site::Server(_) => {
                 let remotes = &self.services.remotes;
@@ -249,7 +249,7 @@ impl Explorer {
                     .is_none_or(|allows| allows.create);
                 takes && shell.clipboard_has_files()
             }
-            Site::Archive(_) => self.fixed_archive(dest).is_none() && shell.clipboard_can_paste(),
+            Site::Archive(_) => self.fixed_archive(dest).is_none() && self.has_paste(),
             Site::Unknown => false,
         }
     }

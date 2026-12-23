@@ -77,6 +77,10 @@ fn open(
     (ws, view, cx)
 }
 
+/// A window in which [`DEEP`] leaves no room for a search box beside it, so the path box doubles as
+/// the search box.
+const ONE_BOX: f32 = 1000.;
+
 /// [`open`] with the tabs on top in the title bar, the navigation group at `nav`.
 fn open_in_title(
     cx: &mut TestAppContext,
@@ -132,8 +136,8 @@ fn open_tabs(ws: &Entity<Workspace>, cx: &mut VisualTestContext, count: usize) {
 // ───────────────────────── The rows of each layout ─────────────────────────
 
 /// Mockup Ⓐ: the title row holds the Workspaces button, the tabs, "+" right after them, the drag
-/// area and the window buttons; the pane row comes right under it, its path box ending in a
-/// magnifier; no search box in the title row and no row of its own for the strip.
+/// area and the window buttons; the pane row comes right under it, its path box followed by the
+/// search box; no search box in the title row and no row of its own for the strip.
 #[gpui::test]
 fn tabs_in_the_title_bar_share_its_row(cx: &mut TestAppContext) {
     let (_ws, _view, cx) = open_in_title(cx, 1500., NavPlace::SidebarTop);
@@ -162,7 +166,10 @@ fn tabs_in_the_title_bar_share_its_row(cx: &mut TestAppContext) {
         near(bounds(cx, "title-end").right(), px(1500.), 1.),
         "the window buttons end the row"
     );
-    assert!(!drawn(cx, "filter-box"), "no search box in the title row");
+    assert!(
+        !title.contains(&bounds(cx, "filter-box").center()),
+        "no search box in the title row"
+    );
     assert!(
         drawn(cx, "toggle-tab-layout"),
         "the tabs go back to the sidebar from the row, as from the strip's own row"
@@ -174,11 +181,12 @@ fn tabs_in_the_title_bar_share_its_row(cx: &mut TestAppContext) {
         "the pane row is right under the title row: {row:?}, {title:?}"
     );
     let path = bounds(cx, "path-bar");
-    let magnifier = bounds(cx, "path-search");
+    let search = bounds(cx, "filter-box");
     assert!(
-        path.contains(&magnifier.center()) && near(magnifier.right(), path.right(), 8.),
-        "the magnifier ends the path box: {magnifier:?} in {path:?}"
+        row.contains(&search.center()) && search.left() > path.right(),
+        "the search box is after the path: {search:?}, {path:?}"
     );
+    assert!(!drawn(cx, "path-search"), "no magnifier beside it");
 }
 
 /// The default layouts stay as they were: the search box in the middle of the title row, no
@@ -213,13 +221,93 @@ fn the_default_layouts_keep_the_search_in_the_title_row(cx: &mut TestAppContext)
     }
 }
 
+// ───────────────────────── The search beside the path ─────────────────────────
+
+/// The search box takes the room a path leaves in the pane row, up to its widest, and gives it
+/// back to a longer path; with too little left the path box ends in the magnifier again.
+#[gpui::test]
+fn the_search_box_takes_the_room_the_path_leaves(cx: &mut TestAppContext) {
+    let (_ws, view, cx) = open_in_title(cx, 1500., NavPlace::SidebarTop);
+    let resize = |cx: &mut VisualTestContext, width: f32| {
+        cx.simulate_resize(size(px(width), px(650.)));
+        settle(cx);
+    };
+    let folded = |cx: &mut VisualTestContext| {
+        view.update_in(cx, |v, window, _| v.path_width(window)) > bounds(cx, "path-bar").size.width
+    };
+    resize(cx, 2200.);
+    let widest = bounds(cx, "filter-box").size.width;
+    assert!(near(widest, theme::scaled_px(440.), 1.), "{widest:?}");
+    let mut last = widest;
+    let mut narrowed = false;
+    for width in (1000..2200).rev().step_by(50) {
+        #[expect(clippy::cast_precision_loss, reason = "a window's width")]
+        resize(cx, width as f32);
+        if !drawn(cx, "filter-box") {
+            break;
+        }
+        let now = bounds(cx, "filter-box").size.width;
+        assert!(now <= last + px(1.), "never wider in a narrower window");
+        assert!(now >= theme::scaled_px(160.) - px(1.), "{now:?}");
+        assert!(!folded(cx), "the whole path shows beside the search");
+        narrowed |= now < widest;
+        last = now;
+    }
+    assert!(narrowed, "it gave some of its room back first");
+    assert!(!drawn(cx, "filter-box") && drawn(cx, "path-search"));
+}
+
+/// Ctrl+F types into the box beside the path, which stays where it is, results shown or not; the
+/// path is edited beside it; Esc clears the search, then gives the keyboard back to the list.
+#[gpui::test]
+fn the_path_stays_while_searching_beside_it(cx: &mut TestAppContext) {
+    let (_ws, view, cx) = open_in_title(cx, 1500., NavPlace::SidebarTop);
+    let path = bounds(cx, "path-bar");
+    cx.dispatch_action(FocusFilter);
+    settle(cx);
+    assert!(searching(cx, &view));
+    assert!(!drawn(cx, "path-search-box"));
+    assert_eq!(bounds(cx, "path-bar"), path);
+    cx.simulate_input("item");
+    settle(cx);
+    assert_eq!(view.read_with(cx, |v, _| v.query.clone()), "item");
+    assert!(drawn(cx, "filter-box"));
+    assert_eq!(bounds(cx, "path-bar"), path);
+
+    cx.dispatch_action(FocusPathBar);
+    settle(cx);
+    assert!(editing_path(cx, &view));
+    assert!(drawn(cx, "filter-box"), "the query is still seen");
+    cx.simulate_keystrokes("escape");
+    settle(cx);
+
+    cx.dispatch_action(FocusFilter);
+    settle(cx);
+    cx.simulate_keystrokes("escape");
+    settle(cx);
+    assert!(view.read_with(cx, |v, _| v.query.is_empty()));
+    assert!(searching(cx, &view));
+    cx.simulate_keystrokes("escape");
+    settle(cx);
+    assert!(!searching(cx, &view));
+}
+
+/// It is in the pane's row, not the title bar: dragging it doesn't move the window.
+#[gpui::test]
+fn the_search_beside_the_path_does_not_move_the_window(cx: &mut TestAppContext) {
+    let (_ws, _view, cx) = open_in_title(cx, 1500., NavPlace::SidebarTop);
+    cx.set_drag_threshold(size(px(4.), px(4.)));
+    drag_by(cx, "filter-box", 30.);
+    assert_eq!(cx.window_moves(), 0);
+}
+
 // ───────────────────────── The search in the path box ─────────────────────────
 
 /// Mockup Ⓑ: Ctrl+F turns the path box into the search box, at the same place and width, with
 /// the scope chip at its start; Esc in the empty box brings the path back.
 #[gpui::test]
 fn ctrl_f_turns_the_path_box_into_the_search_box(cx: &mut TestAppContext) {
-    let (_ws, view, cx) = open_in_title(cx, 1500., NavPlace::SidebarTop);
+    let (_ws, view, cx) = open_in_title(cx, ONE_BOX, NavPlace::SidebarTop);
     let path = bounds(cx, "path-bar");
     let row = bounds(cx, "pane-row");
     cx.dispatch_action(FocusFilter);
@@ -250,7 +338,7 @@ fn ctrl_f_turns_the_path_box_into_the_search_box(cx: &mut TestAppContext) {
 /// The magnifier opens the search, as Ctrl+F does; the × clears it and brings the path back.
 #[gpui::test]
 fn the_magnifier_and_the_close_button(cx: &mut TestAppContext) {
-    let (_ws, view, cx) = open_in_title(cx, 1500., NavPlace::SidebarTop);
+    let (_ws, view, cx) = open_in_title(cx, ONE_BOX, NavPlace::SidebarTop);
     let at = bounds(cx, "path-search").center();
     click(cx, at);
     assert!(searching(cx, &view));
@@ -268,7 +356,7 @@ fn the_magnifier_and_the_close_button(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_magnifier_starts_on_the_default_scope(cx: &mut TestAppContext) {
     use crate::explorer::scope::Scope;
-    let (_ws, view, cx) = open_in_title(cx, 1500., NavPlace::SidebarTop);
+    let (_ws, view, cx) = open_in_title(cx, ONE_BOX, NavPlace::SidebarTop);
     cx.update(|_, cx| {
         crate::settings::SettingsStore::global(cx).update(cx, |s, cx| {
             s.update(|st| st.search_default = Scope::Subfolders, cx);
@@ -286,7 +374,7 @@ fn the_magnifier_starts_on_the_default_scope(cx: &mut TestAppContext) {
 /// in the empty box brings the path back.
 #[gpui::test]
 fn a_query_keeps_the_search_box(cx: &mut TestAppContext) {
-    let (_ws, view, cx) = open_in_title(cx, 1500., NavPlace::SidebarTop);
+    let (_ws, view, cx) = open_in_title(cx, ONE_BOX, NavPlace::SidebarTop);
     cx.dispatch_action(FocusFilter);
     cx.simulate_input("item");
     settle(cx);
@@ -323,7 +411,7 @@ fn a_query_keeps_the_search_box(cx: &mut TestAppContext) {
 /// Opened and left empty (a click in the list), the box goes back to the path.
 #[gpui::test]
 fn an_empty_search_left_shows_the_path(cx: &mut TestAppContext) {
-    let (_ws, view, cx) = open_in_title(cx, 1500., NavPlace::SidebarTop);
+    let (_ws, view, cx) = open_in_title(cx, ONE_BOX, NavPlace::SidebarTop);
     cx.dispatch_action(FocusFilter);
     settle(cx);
     cx.simulate_keystrokes("down");
@@ -336,7 +424,7 @@ fn an_empty_search_left_shows_the_path(cx: &mut TestAppContext) {
 /// moves the window.
 #[gpui::test]
 fn the_search_box_in_the_path_box_does_not_move_the_window(cx: &mut TestAppContext) {
-    let (_ws, view, cx) = open_in_title(cx, 1500., NavPlace::SidebarTop);
+    let (_ws, view, cx) = open_in_title(cx, ONE_BOX, NavPlace::SidebarTop);
     cx.dispatch_action(FocusFilter);
     cx.simulate_input("item");
     cx.simulate_keystrokes("down");
@@ -396,6 +484,7 @@ fn each_pane_searches_in_its_own_path_box(cx: &mut TestAppContext) {
 fn the_pages_search_under_the_title_row(cx: &mut TestAppContext) {
     let (_ws, _view, cx) = open_in_title(cx, 1500., NavPlace::SidebarTop);
     let path = bounds(cx, "path-bar");
+    let beside = bounds(cx, "filter-box");
     let title = bounds(cx, "title-row");
     let under = |cx: &mut VisualTestContext, selector: &'static str, page: &str| {
         settle(cx);
@@ -433,8 +522,9 @@ fn the_pages_search_under_the_title_row(cx: &mut TestAppContext) {
     open_recycle(cx);
     let search = under(cx, "page-search", "Recycle Bin");
     assert!(
-        near(search.left(), path.left(), 2.) && near(search.size.width, path.size.width, 2.),
-        "Recycle Bin: the search box is the path box's: {path:?}, {search:?}"
+        near(search.left(), path.left(), 2.) && near(search.right(), beside.right(), 2.),
+        "Recycle Bin: the search box is where the path and its search are: \
+         {path:?}, {beside:?}, {search:?}"
     );
 }
 
@@ -683,7 +773,7 @@ fn the_empty_title_bar_is_left_to_the_system(cx: &mut TestAppContext) {
 #[gpui::test]
 #[cfg_attr(not(windows), ignore = "written with Windows paths")]
 fn screen_readers_hear_the_switch(cx: &mut TestAppContext) {
-    let (_ws, _view, cx) = open_in_title(cx, 1500., NavPlace::SidebarTop);
+    let (_ws, _view, cx) = open_in_title(cx, ONE_BOX, NavPlace::SidebarTop);
     screen::connect(cx);
     let told = |cx: &mut VisualTestContext| -> Vec<String> {
         screen::Screen::read(cx)
