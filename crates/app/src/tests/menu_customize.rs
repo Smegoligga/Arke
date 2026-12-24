@@ -502,7 +502,7 @@ fn the_menu_follows_the_order_set_in_settings(cx: &mut TestAppContext) {
 }
 
 /// Buttons the layout takes out of the icon row are rows of their own where it puts them; the
-/// icon row keeps the others in the layout's order, a folder's New folder first (#1431).
+/// icon row keeps the others in the layout's order, a folder's New folder last (#1431).
 #[gpui::test]
 fn buttons_taken_out_of_the_icon_row_are_rows(cx: &mut TestAppContext) {
     let fs = FakeFs::new();
@@ -540,7 +540,7 @@ fn buttons_taken_out_of_the_icon_row_are_rows(cx: &mut TestAppContext) {
     let labels = menu_labels(&view, cx).unwrap();
     assert_eq!(
         labels.last(),
-        Some(&format!("[{} {copy} {cut}]", t!("menu.new_folder")))
+        Some(&format!("[{copy} {cut} {}]", t!("menu.new_folder")))
     );
     assert_eq!(
         labels.iter().filter(|l| **l == t!("menu.delete")).count(),
