@@ -2,7 +2,7 @@ name: ci
 
 on:
   push:
-    branches: [main]
+    branches: [main, fork]
   pull_request:
   schedule:
     - cron: "0 19 * * *" # nightly run catches new advisories and records coverage
