@@ -1,5 +1,12 @@
 //! Fork satellite module for `Explorer`: Open / Save picker mode & file-type filter plus live
 //! `CatalogStore` change reactivity.
+//!
+//! A name typed in the picker window's File name box (`file_picker/names.rs`) narrows the folder's
+//! list the way the search box does: [`Explorer::filter_text`] is the text of both, and what the
+//! list is filtered and marked by. It is the folder's own list only: a search of the subfolders
+//! has no part in it, and going to another folder drops it.
+
+use std::borrow::Cow;
 
 use arke_core::index_query::Query;
 use arke_core::wildcard::Wildcard;
@@ -91,7 +98,75 @@ impl PickerFilter {
     }
 }
 
+/// `name` as a query for a name that has it as typed: the search box's marks (`!`, `^`, `'`, `$`)
+/// are letters like any other in a file name.
+fn literal(name: &str) -> String {
+    let words: Vec<String> = name
+        .split_whitespace()
+        .map(|word| match word.strip_suffix('$') {
+            Some(start) => format!("'{start}\\$"),
+            None if word.starts_with(['!', '^', '\'']) => format!("'{word}"),
+            None => word.to_owned(),
+        })
+        .collect();
+    words.join(" ")
+}
+
 impl Explorer {
+    /// The text this folder's list is filtered by: the search box's, and before it the name
+    /// typed in a picker window's File name box.
+    pub(super) fn filter_text(&self) -> Cow<'_, str> {
+        if self.typed_name.is_empty() {
+            return Cow::Borrowed(&self.query);
+        }
+        Cow::Owned(format!("{} {}", literal(&self.typed_name), self.query))
+    }
+
+    /// The name [`Self::narrow_to_name`] was last given, while it narrows the list.
+    pub(crate) fn typed_name(&self) -> &str {
+        &self.typed_name
+    }
+
+    /// Narrows this folder's list to the names that go with `name`, typed in the File name box;
+    /// an empty one brings the whole list back. What was selected no longer is: the name typed
+    /// counts now, not an item that happens to still be in the list.
+    pub(crate) fn narrow_to_name(&mut self, name: &str, cx: &mut Context<Self>) {
+        if self.search.mode {
+            return;
+        }
+        if !name.is_empty() {
+            self.selection.clear();
+            cx.notify();
+        }
+        if self.typed_name != name {
+            name.clone_into(&mut self.typed_name);
+            self.on_query_changed(cx);
+        }
+    }
+
+    /// The items of this folder to offer for `typed`, the ones starting with it first, each with
+    /// the name `label` gives it. Only of the list loaded, and what the file type filter shows.
+    pub(crate) fn names_for(
+        &self,
+        typed: &str,
+        label: impl Fn(&Entry) -> String,
+    ) -> Vec<(String, Entry)> {
+        let here = self.display_path();
+        let Some(model) = self.model.as_ref().filter(|m| Some(&*m.path) == here) else {
+            return Vec::new();
+        };
+        let lower = typed.to_lowercase();
+        let entries = model
+            .entries
+            .iter()
+            .filter(|e| e.shown_key().contains(&lower) && self.picker_filter.allows(e))
+            .map(|e| (label(e), false, e));
+        super::path_bar::best_matches(entries, typed)
+            .into_iter()
+            .map(|(name, entry)| (name, entry.clone()))
+            .collect()
+    }
+
     /// Whether letters typed in the list select by name. Text in the search box takes them
     /// instead; the picker's file-type filter doesn't, though it also makes `is_filtering` true.
     pub(super) fn letters_select(&self) -> bool {

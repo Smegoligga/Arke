@@ -74,6 +74,7 @@ mod path_bar;
 mod path_edit;
 mod peek;
 mod picker;
+pub(crate) use path_bar::{PathAccept, PathDown, PathUp, menu_panel, next_row};
 pub(crate) use picker::{PickerFilter, PickerMode};
 pub(crate) mod photos;
 mod preview;
@@ -1199,6 +1200,9 @@ pub(crate) struct Explorer {
     pub(crate) picker_mode: PickerMode,
     /// File-type filter active in Open / Save picker mode (composed with `query`).
     pub(crate) picker_filter: PickerFilter,
+    /// The name typed in the picker window's File name box, which narrows this folder's list as
+    /// the search box does (`picker.rs`). Empty: nothing is typed there, or it is no name.
+    typed_name: String,
     /// The search panel under the box: its filter menu, keyboard position and whether it is
     /// open (`scope.rs` keeps it).
     panel: scope::SearchPanel,
@@ -1635,6 +1639,7 @@ impl Explorer {
             filter: filters::ListFilter::default(),
             picker_mode: PickerMode::Off,
             picker_filter: PickerFilter::default(),
+            typed_name: String::new(),
             panel: scope::SearchPanel::new(cx.focus_handle()),
             search_pick: search_select::SearchPick::default(),
             similar: similar::Similar::new(),

@@ -173,14 +173,14 @@ impl Explorer {
         }
     }
 
-    /// The words typed in the search box, as they are looked for in names: in the folder's own
-    /// filtered list and in search results alike.
+    /// The words typed in the search box (and in a picker window's File name box), as they are
+    /// looked for in names: in the folder's own filtered list and in search results alike.
     fn searched_words(&self) -> Option<NameWords> {
         if !self.search.mode && !self.is_filtering() {
             return None;
         }
         // The clock only shifts date ranges, which aren't in the names.
-        NameWords::of(&Query::parse(&self.query, Clock::default()).text)
+        NameWords::of(&Query::parse(&self.filter_text(), Clock::default()).text)
     }
 
     /// What the search hits `hits`, named by their path below `root`, are decorated by.

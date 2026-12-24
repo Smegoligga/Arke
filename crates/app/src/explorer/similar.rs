@@ -152,7 +152,7 @@ impl Explorer {
 
     /// Whether the user opened similar results for the query typed.
     pub(super) fn similar_opened(&self) -> bool {
-        self.similar.open.as_deref() == Some(self.query.as_str())
+        self.similar.open.as_deref() == Some(&*self.filter_text())
     }
 
     /// How the subfolder search matches names now: as typed, or fuzzily once similar results
@@ -408,7 +408,7 @@ impl Explorer {
     pub(crate) fn toggle_similar(&mut self, cx: &mut Context<Self>) {
         match self.similar_row() {
             Some((_, SimilarRow::Closed)) => {
-                self.similar.open = Some(self.query.clone());
+                self.similar.open = Some(self.filter_text().into_owned());
                 if self.search.global {
                     self.run_global(cx);
                 } else {

@@ -92,6 +92,8 @@ fn popup_max_h() -> gpui::Pixels {
 pub(super) fn bind_keys(cx: &mut App) {
     let bar = Some("PathBar");
     let popup = Some("PathPopup");
+    // The names offered under a picker window's File name box (`file_picker/names.rs`).
+    let names = Some("NameOffers");
     cx.bind_keys([
         KeyBinding::new("up", PathUp, bar),
         KeyBinding::new("down", PathDown, bar),
@@ -103,6 +105,9 @@ pub(super) fn bind_keys(cx: &mut App) {
         KeyBinding::new("down", PathDown, popup),
         KeyBinding::new("enter", PathAccept, popup),
         KeyBinding::new("escape", PathClose, popup),
+        KeyBinding::new("up", PathUp, names),
+        KeyBinding::new("down", PathDown, names),
+        KeyBinding::new("tab", PathAccept, names),
     ]);
 }
 
@@ -434,33 +439,44 @@ fn split_input(base: &Path, text: &str) -> Option<(PathBuf, String)> {
 /// with it, so typing `$Win` still completes `$WinREAgent` the way File Explorer lets you type a
 /// hidden name, while an empty or ordinary prefix never surfaces them.
 fn matching<'a>(names: impl IntoIterator<Item = (&'a str, bool)>, prefix: &str) -> Vec<String> {
+    best_matches(names.into_iter().map(|(name, off)| (name, off, ())), prefix)
+        .into_iter()
+        .map(|(name, ())| name.to_owned())
+        .collect()
+}
+
+/// [`matching`] for names that stand for something: each comes back with what it was given with.
+pub(super) fn best_matches<S: AsRef<str>, T>(
+    names: impl IntoIterator<Item = (S, bool, T)>,
+    prefix: &str,
+) -> Vec<(S, T)> {
     let lower = prefix.to_lowercase();
     let reveal = lower.starts_with(['$', '.']);
-    let mut starts: Vec<&str> = Vec::new();
-    let mut contains: Vec<&str> = Vec::new();
-    for (name, concealed) in names {
-        let n = name.to_lowercase();
+    let mut starts: Vec<(S, T)> = Vec::new();
+    let mut contains: Vec<(S, T)> = Vec::new();
+    for (name, concealed, of) in names {
+        if starts.len() == MAX_SUGGESTIONS {
+            break;
+        }
+        let n = name.as_ref().to_lowercase();
         if n == lower {
             continue;
         }
         if concealed {
             if reveal && n.starts_with(&lower) {
-                starts.push(name);
+                starts.push((name, of));
             }
             continue;
         }
         if n.starts_with(&lower) {
-            starts.push(name);
-        } else if !lower.is_empty() && n.contains(&lower) {
-            contains.push(name);
+            starts.push((name, of));
+        } else if !lower.is_empty() && contains.len() < MAX_SUGGESTIONS && n.contains(&lower) {
+            contains.push((name, of));
         }
     }
+    starts.extend(contains);
+    starts.truncate(MAX_SUGGESTIONS);
     starts
-        .into_iter()
-        .chain(contains)
-        .take(MAX_SUGGESTIONS)
-        .map(str::to_owned)
-        .collect()
 }
 
 impl Explorer {
@@ -903,12 +919,7 @@ impl Explorer {
         if len == 0 {
             return;
         }
-        let next = match (current, forward) {
-            (None, true) => 0,
-            (None, false) => len - 1,
-            (Some(i), true) => (i + 1) % len,
-            (Some(i), false) => (i + len - 1) % len,
-        };
+        let next = next_row(current, len, forward);
         match self.path_bar.popup.as_mut() {
             Some(p) => {
                 p.highlighted = Some(next);
@@ -2088,7 +2099,17 @@ fn chevron(
         .into_div()
 }
 
-fn menu_panel(id: &'static str) -> gpui::Stateful<gpui::Div> {
+/// The row Up or Down goes to in a list of `len` rows (not empty), round from the last to the first.
+pub(crate) const fn next_row(current: Option<usize>, len: usize, forward: bool) -> usize {
+    match (current, forward) {
+        (None, true) => 0,
+        (None, false) => len - 1,
+        (Some(i), true) => (i + 1) % len,
+        (Some(i), false) => (i + len - 1) % len,
+    }
+}
+
+pub(crate) fn menu_panel(id: &'static str) -> gpui::Stateful<gpui::Div> {
     div()
         .id(id)
         .role(gpui::Role::Menu)

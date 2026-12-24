@@ -1776,7 +1776,8 @@ impl Explorer {
                 }
                 Some(_) if view_len == Some(0) && self.is_filtering() => self.no_match_state(
                     t!("list.no_filter_match").into_owned(),
-                    Some(t!("list.no_filter_hint").into_owned()),
+                    // Esc clears the search box, not a picker window's file type or name.
+                    (!self.query.is_empty()).then(|| t!("list.no_filter_hint").into_owned()),
                     cx,
                 ),
                 // A server without (visible) shares takes no new folders.

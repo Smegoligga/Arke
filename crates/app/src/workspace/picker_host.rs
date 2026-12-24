@@ -36,6 +36,11 @@ impl Workspace {
                 .is_some_and(|g| g.0.read(cx).settings.dialog_full_toolbar)
     }
 
+    /// Whether the active pane's list is on screen, and no page (Home, Settings) over it.
+    pub(crate) fn shows_list(&self) -> bool {
+        !self.page_shown()
+    }
+
     /// Number of open tabs in this window.
     pub(crate) const fn tab_count(&self) -> usize {
         self.tabs.len()

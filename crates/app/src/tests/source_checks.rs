@@ -2051,6 +2051,7 @@ const MOVE_LATER_AT_MOST: usize = 0;
 /// Every `*_for_test` function outside test files, keyed `crate/path name`, with why the test
 /// can't use the window instead.
 const TEST_HOOKS: &[(&str, &str)] = &[
+    ("app/file_picker.rs open_for_test", SETS_UP),
     (
         "app/platform/windows/machine_class.rs set_for_test",
         SETS_UP,

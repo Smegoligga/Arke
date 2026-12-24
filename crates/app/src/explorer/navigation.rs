@@ -247,6 +247,7 @@ impl Explorer {
             self.renaming = None;
             self.awaited.forget();
             // Filter and search belong to the old folder, and so does a folder comparison.
+            self.typed_name.clear();
             self.reset_filter(cx);
             self.compare = None;
             self.reset_collapsed_groups();

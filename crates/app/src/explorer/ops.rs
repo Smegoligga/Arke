@@ -4267,6 +4267,10 @@ impl Explorer {
             Ok(OpOutcome::Done) if here => {
                 let moved_on = follow.select_if_still
                     && !follow.select.iter().all(|n| self.selection.contains(n));
+                if follow.rename.is_some() {
+                    // The name typed in a picker window's box would hide it, and its rename.
+                    self.narrow_to_name("", cx);
+                }
                 if !follow.select.is_empty() && !moved_on {
                     self.selection = Selection::default();
                     self.selection.select_names(follow.select);

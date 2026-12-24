@@ -76,6 +76,7 @@ static FEATURES: &[Feature] = &[
         .setting("file-dialogs")
         .windows(),
     Feature::new(Icon::Font, "fork.type_select", "fork.type_select_desc").windows(),
+    Feature::new(Icon::Rename, "fork.name_offers", "fork.name_offers_desc").windows(),
     Feature::new(Icon::Search, "fork.side_search", "fork.side_search_desc"),
     Feature::new(Icon::Density, "fork.row_gap", "fork.row_gap_desc").setting("row-gap"),
     Feature::new(Icon::Paste, "fork.paste_text", "fork.paste_text_desc").setting("paste-text"),

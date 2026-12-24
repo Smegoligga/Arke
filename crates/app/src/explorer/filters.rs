@@ -872,7 +872,7 @@ impl Explorer {
             model.generation,
             model.version,
             model.sorted_by,
-            self.query.clone(),
+            self.filter_text().into_owned(),
             self.similar_opened(),
             self.picker_filter.clone(),
             catalog_rev,

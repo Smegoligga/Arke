@@ -342,7 +342,10 @@ impl Explorer {
     }
 
     pub(super) fn is_filtering(&self) -> bool {
-        !self.search.mode && (!self.query.trim().is_empty() || self.picker_filter.is_active())
+        !self.search.mode
+            && (!self.query.trim().is_empty()
+                || !self.typed_name.is_empty()
+                || self.picker_filter.is_active())
     }
 
     pub(super) fn ensure_filtered(&mut self, cx: &mut Context<Self>) {
@@ -350,8 +353,9 @@ impl Explorer {
             self.filter.clear();
             return;
         }
-        let has_query = !self.query.trim().is_empty();
-        let query = Query::parse(&self.query, crate::platform::sys::clock());
+        let text = self.filter_text();
+        let has_query = !text.trim().is_empty();
+        let query = Query::parse(&text, crate::platform::sys::clock());
         let query_has_catalog = has_query && query.has_catalog_filters();
         let (Some(model), Some(key)) = (&self.model, self.filter_key(query_has_catalog, cx)) else {
             return;

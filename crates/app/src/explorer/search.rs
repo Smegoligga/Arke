@@ -129,6 +129,8 @@ impl Explorer {
             return;
         }
         self.search.mode = on;
+        // The results aren't this folder's list, and it comes back whole.
+        self.typed_name.clear();
         self.refresh_placeholders(&rust_i18n::locale(), cx);
         if on {
             self.update_search(cx);

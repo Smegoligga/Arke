@@ -6,6 +6,8 @@
 //! Cancel, pin start folder, and "Use Windows' dialog for this app"), and writes one [`Response`]
 //! back before closing.
 
+mod names;
+
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::fs::File;
@@ -63,6 +65,8 @@ pub(crate) struct PickSession {
     ok_label_override: RefCell<Option<String>>,
     /// File name / folder name text input in the bottom strip.
     pub(crate) name_input: Entity<TextInput>,
+    /// What typing in [`Self::name_input`] shows in the list and offers (`file_picker/names.rs`).
+    names: names::NameBox,
     /// The file type left out of [`Self::name_input`] in a Save window ([`show_name`]).
     hidden_type: RefCell<Option<HiddenType>>,
     /// 1-based active filter index (matching COM `IFileDialog`).
@@ -164,7 +168,8 @@ impl PickSession {
         let a = self.filter_open.replace(false);
         let b = self.customize_open.replace(false);
         let c = self.custom_open.replace(None).is_some();
-        a || b || c
+        let d = self.names.close();
+        a || b || c || d
     }
 }
 
@@ -669,6 +674,8 @@ fn open_picker_window(
             }
             .into_owned()
             .into();
+            let names = names::NameBox::default();
+            names.put(&initial_name);
             let name_input = cx.new(|cx| {
                 let mut input = TextInput::new(placeholder, cx).key_stop();
                 if !initial_name.is_empty() {
@@ -688,6 +695,7 @@ fn open_picker_window(
                 controls: RefCell::new(initial_controls),
                 ok_label_override: RefCell::new(None),
                 name_input: name_input.clone(),
+                names,
                 hidden_type: RefCell::new(hidden_type),
                 filter_open: Cell::new(false),
                 customize_open: Cell::new(false),
@@ -721,7 +729,11 @@ fn open_picker_window(
                         &name_input,
                         window,
                         |ws, _, event, window, cx| match event {
-                            InputEvent::Confirm => accept(ws, window, cx),
+                            InputEvent::Confirm => {
+                                if !ws.picker().is_some_and(|s| names::enter(s, cx)) {
+                                    accept(ws, window, cx);
+                                }
+                            }
                             InputEvent::Cancel => {
                                 if let Some(s) = ws.picker()
                                     && s.close_popups()
@@ -736,11 +748,19 @@ fn open_picker_window(
                                     s.touched.set(true);
                                     s.cancel_pending_accept();
                                     s.error.borrow_mut().take();
+                                    names::typed(ws, s, cx);
                                 }
                             }
                         },
                     );
-                *session.input_sub.borrow_mut() = Some(sub);
+                // The names offered go with the keyboard, wherever it goes.
+                let focus = name_input.focus_handle(cx);
+                let blur = cx.on_blur(&focus, window, |ws: &mut Workspace, _, cx| {
+                    if ws.picker().is_some_and(|s| s.names.close()) {
+                        cx.notify();
+                    }
+                });
+                *session.input_sub.borrow_mut() = Some(Subscription::join(sub, blur));
                 sync_edit_inputs(&session, window, cx);
                 ws.set_picker(Rc::clone(&session), window, cx);
                 for folder in other_folders {
@@ -836,6 +856,18 @@ fn open_picker_window(
         }
     })
     .detach();
+}
+
+/// Tests: the window for `req`, with `pipe` in place of the calling app's.
+#[cfg(test)]
+pub(crate) fn open_for_test(
+    pipe: File,
+    req: Request,
+    start: PathBuf,
+    services: &Services,
+    cx: &mut App,
+) {
+    open_picker_window(pipe, req, start, services, cx);
 }
 
 fn names_text(paths: &[PathBuf]) -> String {
@@ -962,11 +994,19 @@ impl HiddenType {
 /// `name` as a window's name box shows it: without its type in a Save window while file name
 /// extensions are hidden ([`HiddenType`]).
 fn name_shown(req: &Request, name: String, cx: &mut App) -> (String, Option<HiddenType>) {
+    show_as(name, hidden_types(req, cx).as_deref())
+}
+
+/// The types a window's name box leaves out ([`HiddenType::of`]); `None` when it shows them all.
+fn hidden_types(req: &Request, cx: &mut App) -> Option<String> {
     let hides =
         req.mode == Mode::Save && !SettingsStore::global(cx).read(cx).settings.show_extensions;
-    let hidden = hides
-        .then(|| HiddenType::of(&name, &offered_types(req)))
-        .flatten();
+    hides.then(|| offered_types(req))
+}
+
+/// `name` without its type when that is one of `types`, and what was left out.
+fn show_as(name: String, types: Option<&str>) -> (String, Option<HiddenType>) {
+    let hidden = types.and_then(|types| HiddenType::of(&name, types));
     let shown = hidden.as_ref().map_or(name, |h| h.shown.clone());
     (shown, hidden)
 }
@@ -975,6 +1015,7 @@ fn name_shown(req: &Request, name: String, cx: &mut App) -> (String, Option<Hidd
 fn show_name(s: &PickSession, name: String, cx: &mut App) {
     let (shown, hidden) = name_shown(&s.req, name, cx);
     *s.hidden_type.borrow_mut() = hidden;
+    s.names.put(&shown);
     s.name_input
         .update(cx, |input, cx| input.set_text(shown, cx));
 }
@@ -1024,6 +1065,7 @@ pub(crate) fn valid_save_target(target: &Path) -> bool {
 /// Keeps the filename box synchronized with the active pane's selection.
 /// Invoked on pane observation / tab switches rather than inside `render()`.
 pub(crate) fn sync_name(ws: &Workspace, s: &PickSession, cx: &mut App) {
+    names::follow(ws, s, cx);
     let view = ws.active_view();
     let key = (view.entity_id(), view.read(cx).selection_revision());
     if s.last_sel_key.get() == Some(key) {
@@ -1042,7 +1084,9 @@ pub(crate) fn sync_name(ws: &Workspace, s: &PickSession, cx: &mut App) {
         && !s.last_selection.borrow().is_empty()
     {
         s.last_selection.borrow_mut().clear();
-        s.name_input.update(cx, |input, cx| input.set_text("", cx));
+        // Empty again, or the name typed before that the list is still narrowed to.
+        let typed = view.read(cx).typed_name().to_owned();
+        show_name(s, typed, cx);
         return;
     }
     if wanted.is_empty() || *s.last_selection.borrow() == wanted {
@@ -1478,6 +1522,7 @@ fn select_filter(ws: &mut Workspace, new_ix: u32, cx: &mut Context<Workspace>) {
             hidden.ext = hidden.saved_as(&new_spec);
         }
         if let Some(updated) = renamed_for_type(&current, &old_spec, &new_spec) {
+            names::retyped(ws, &current, &updated, cx);
             show_name(&session, updated, cx);
         }
     }
@@ -1954,7 +1999,7 @@ pub(crate) fn render_bar(
             .child(msg)
     });
 
-    let name_box = field(&session.name_input, window, cx).flex_1().min_w_0();
+    let name_box = names::render(&session, name_label.clone(), window, cx);
     let custom_row = render_custom_controls(&session, window, max_menu_w, cx);
     let open_dropdown_el = render_open_dropdown(&session, max_menu_w, cx);
 
