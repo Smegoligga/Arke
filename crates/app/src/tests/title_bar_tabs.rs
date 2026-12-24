@@ -796,7 +796,11 @@ fn screen_readers_hear_the_switch(cx: &mut TestAppContext) {
     };
     cx.dispatch_action(FocusFilter);
     settle(cx);
-    let search_in = t!("search.in_place", place = "reports").into_owned();
+    let search_in = t!(
+        "search.in_place",
+        place = crate::explorer::scope::Scope::Subfolders.label()
+    )
+    .into_owned();
     assert!(told(cx).contains(&search_in), "{:?}", told(cx));
     assert!(
         screen::Screen::read(cx)

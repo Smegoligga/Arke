@@ -353,6 +353,12 @@ fn button(item: &MenuItem) -> ShownButton {
 fn buttons(new_folder: bool, rename: bool) -> MenuEntry {
     use MenuCommand as C;
     let mut buttons = Vec::with_capacity(5);
+    buttons.extend([
+        action(lab("cut", t!("menu.cut")), C::Cut, true),
+        action(lab("copy", t!("menu.copy")), C::Copy, true),
+        action(lab("rename", t!("menu.rename")), C::Rename, rename),
+        action(lab("delete", t!("menu.delete")), C::Delete, true),
+    ]);
     if new_folder {
         buttons.push(action(
             lab("new_folder", t!("menu.new_folder")),
@@ -360,12 +366,6 @@ fn buttons(new_folder: bool, rename: bool) -> MenuEntry {
             true,
         ));
     }
-    buttons.extend([
-        action(lab("cut", t!("menu.cut")), C::Cut, true),
-        action(lab("copy", t!("menu.copy")), C::Copy, true),
-        action(lab("rename", t!("menu.rename")), C::Rename, rename),
-        action(lab("delete", t!("menu.delete")), C::Delete, true),
-    ]);
     MenuEntry::Actions(buttons)
 }
 

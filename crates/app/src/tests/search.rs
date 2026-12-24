@@ -526,6 +526,7 @@ fn network_content_search_reads_files_at_once(cx: &mut TestAppContext) {
     fs.hang(r"\\nas\share\a.txt");
     let (view, cx) = setup(cx, Arc::clone(&fs), Arc::default(), r"\\nas\share");
     wait_until(cx, &view, "load", loaded(r"\\nas\share"));
+    filter_this_folder(cx);
     cx.dispatch_action(FocusFilter);
     cx.simulate_input("invoice");
     cx.update(|window, cx| view.update(cx, |v, cx| v.toggle_contents(window, cx)));

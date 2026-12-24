@@ -433,6 +433,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "written with Windows paths")]
     fn rejects_off_disk_and_unc_paths() {
         assert!(!eligible_path(Path::new(r"\\server\share\docs")));
         assert!(!eligible_path(Path::new("sftp://host/home")));
