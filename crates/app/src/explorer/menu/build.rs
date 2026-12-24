@@ -1050,21 +1050,22 @@ impl Explorer {
             more_options(),
             MenuEntry::Separator,
             MenuEntry::Actions(
-                new_folder
-                    .into_iter()
-                    .chain([
-                        action(lab("cut", t!("menu.cut")), C::Cut, true),
-                        action(lab("copy", t!("menu.copy")), C::Copy, true),
-                        // Works on multiple items too: renames all selected to "name (1)",
-                        // "name (2)", ...
-                        action(
-                            lab("rename", t!("menu.rename")),
-                            C::Rename,
-                            !self.search.mode,
-                        ),
-                        action(lab("delete", t!("menu.delete")), C::Delete, true),
-                    ])
-                    .collect(),
+                [
+                    action(lab("cut", t!("menu.cut")), C::Cut, true),
+                    action(lab("copy", t!("menu.copy")), C::Copy, true),
+                    // Works on multiple items too: renames all selected to "name (1)",
+                    // "name (2)", ...
+                    action(
+                        lab("rename", t!("menu.rename")),
+                        C::Rename,
+                        !self.search.mode,
+                    ),
+                    action(lab("delete", t!("menu.delete")), C::Delete, true),
+                ]
+                .into_iter()
+                // Last: Cut is the first button for files, and folders are clicked the same way.
+                .chain(new_folder)
+                .collect(),
             ),
         ]);
         entries

@@ -88,11 +88,11 @@ fn the_new_entries_are_grouped_and_move_to_new_folder_can_be_hidden(cx: &mut Tes
     wait_until(cx, &view, "load", loaded(r"C:\m"));
     let new = format!("{} ›", t!("menu.new"));
     let move_to = t!("menu.move_to_new_folder").into_owned();
-    let icons = |first: Option<String>| {
-        let mut names: Vec<String> = first.into_iter().collect();
-        names.extend(
-            ["menu.cut", "menu.copy", "menu.rename", "menu.delete"].map(|k| t!(k).into_owned()),
-        );
+    let icons = |last: Option<String>| {
+        let mut names: Vec<String> = ["menu.cut", "menu.copy", "menu.rename", "menu.delete"]
+            .map(|k| t!(k).into_owned())
+            .into();
+        names.extend(last);
         format!("[{}]", names.join(" "))
     };
 

@@ -263,6 +263,7 @@ fn the_search_box_takes_the_room_the_path_leaves(cx: &mut TestAppContext) {
 fn the_path_stays_while_searching_beside_it(cx: &mut TestAppContext) {
     let (_ws, view, cx) = open_in_title(cx, 1500., NavPlace::SidebarTop);
     let path = bounds(cx, "path-bar");
+    super::search::filter_this_folder(cx);
     cx.dispatch_action(FocusFilter);
     settle(cx);
     assert!(searching(cx, &view));
@@ -367,6 +368,18 @@ fn the_magnifier_starts_on_the_default_scope(cx: &mut TestAppContext) {
     click(cx, at);
     assert!(searching(cx, &view));
     assert_eq!(view.read_with(cx, |v, _| v.scope()), Scope::Subfolders);
+
+    // Emptied with Esc the box is still in use, and starts there again.
+    cx.simulate_input("item");
+    settle(cx);
+    cx.simulate_keystrokes("escape");
+    settle(cx);
+    assert!(searching(cx, &view) && view.read_with(cx, |v, _| v.query.is_empty()));
+    assert_eq!(view.read_with(cx, |v, _| v.scope()), Scope::Subfolders);
+    // Left empty, the path is back.
+    cx.simulate_keystrokes("escape");
+    settle(cx);
+    assert!(!searching(cx, &view) && drawn(cx, "path-bar"));
 }
 
 /// With a query the box stays the search, even without the keyboard; Ctrl+L shows the path

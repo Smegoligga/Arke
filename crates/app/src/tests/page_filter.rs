@@ -281,6 +281,7 @@ fn search_results_name_the_search_in_the_tab_and_path_bar(cx: &mut TestAppContex
     };
 
     // Filtering the folder: still the folder.
+    super::search::filter_this_folder(cx);
     cx.simulate_keystrokes("ctrl-f");
     cx.simulate_input("alp");
     assert_eq!(titles(cx), ["t"]);

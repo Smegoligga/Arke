@@ -298,7 +298,7 @@ impl Explorer {
             return SearchBox::Typing;
         }
         SearchBox::Idle {
-            text: !self.query.is_empty() || self.search.mode || self.search.waiting.is_some(),
+            text: self.search_held(),
         }
     }
 
@@ -762,13 +762,10 @@ impl Explorer {
 
     // ───────────────────────── The search in the path box ─────────────────────────
 
-    /// The search holds something: text, conditions, results, or a scope waiting for the first
-    /// character.
+    /// The search holds something: text, conditions or results. Not a scope waiting for the first
+    /// character: the box starts on one by default, and left empty it holds nothing.
     pub(super) const fn search_held(&self) -> bool {
-        !self.query.is_empty()
-            || !self.filter_terms.is_empty()
-            || self.search.mode
-            || self.search.waiting.is_some()
+        !self.query.is_empty() || !self.filter_terms.is_empty() || self.search.mode
     }
 
     /// Tabs in the title bar: whether this pane's path box shows the search box now (see the

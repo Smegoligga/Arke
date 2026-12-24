@@ -63,6 +63,8 @@ pub(crate) struct PickSession {
     ok_label_override: RefCell<Option<String>>,
     /// File name / folder name text input in the bottom strip.
     pub(crate) name_input: Entity<TextInput>,
+    /// The file type left out of [`Self::name_input`] in a Save window ([`show_name`]).
+    hidden_type: RefCell<Option<HiddenType>>,
     /// 1-based active filter index (matching COM `IFileDialog`).
     pub(crate) filter_ix: Cell<u32>,
     /// Whether the file-type dropdown menu is open.
@@ -322,9 +324,7 @@ fn apply_sync(
             .flatten()
             .map_or_else(|| name.clone(), |n| n.to_string_lossy().into_owned());
         if !clean.trim().is_empty() {
-            session
-                .name_input
-                .update(cx, |input, cx| input.set_text(clean, cx));
+            show_name(&session, clean, cx);
         }
     }
     if let Some(ok) = sync.ok_label {
@@ -660,7 +660,7 @@ fn open_picker_window(
                 }
             }
             let pipe_tx = cmd_cell.borrow_mut().take();
-            let initial_name = req.file_name.clone();
+            let (initial_name, hidden_type) = name_shown(&req, req.file_name.clone(), cx);
             let is_save = req.mode == Mode::Save;
             let placeholder: SharedString = if req.mode == Mode::Folder {
                 t!("picker.folder_name")
@@ -688,6 +688,7 @@ fn open_picker_window(
                 controls: RefCell::new(initial_controls),
                 ok_label_override: RefCell::new(None),
                 name_input: name_input.clone(),
+                hidden_type: RefCell::new(hidden_type),
                 filter_open: Cell::new(false),
                 customize_open: Cell::new(false),
                 custom_values: RefCell::new(initial_values),
@@ -748,12 +749,17 @@ fn open_picker_window(
                 }
                 if is_save {
                     let input = name_input.clone();
+                    // With its type left out, a dot in the name ("scan v1.2") is part of it.
+                    let whole = session.hidden_type.borrow().is_some();
                     cx.defer_in(window, move |_, window, cx| {
                         let focus = input.focus_handle(cx);
                         window.focus(&focus, cx);
                         input.update(cx, |state, cx| {
                             let text = state.text().to_owned();
-                            let stem = text.rfind('.').filter(|&i| i > 0).unwrap_or(text.len());
+                            let stem = text
+                                .rfind('.')
+                                .filter(|&i| i > 0 && !whole)
+                                .unwrap_or(text.len());
                             state.select_range(0..stem, cx);
                         });
                     });
@@ -898,6 +904,88 @@ pub(crate) fn save_ext(spec: &str, default_ext: &str) -> Option<String> {
     first_ext(spec).or_else(|| (!default_ext.is_empty()).then(|| default_ext.to_owned()))
 }
 
+/// The patterns of every filter offered, joined like one filter's.
+fn offered_types(req: &Request) -> String {
+    req.filters
+        .iter()
+        .map(|f| f.spec.as_str())
+        .collect::<Vec<_>>()
+        .join(";")
+}
+
+/// Whether `ext` is one of the file types in `spec` (`"*.stl;*.obj"`).
+fn has_type(spec: &str, ext: &str) -> bool {
+    spec.split(';')
+        .filter_map(|p| p.trim().strip_prefix("*."))
+        .any(|e| e.eq_ignore_ascii_case(ext))
+}
+
+/// A Save window's name shown without its file type, as Windows' own window does while file name
+/// extensions are hidden. The type is kept here and goes back on when the name is saved.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct HiddenType {
+    /// The name as put in the box.
+    shown: String,
+    /// The type left out of it, without the dot.
+    ext: String,
+}
+
+impl HiddenType {
+    /// `name` without its type, when that is one the app offers (`types`, every filter's
+    /// patterns): nothing else is left out, as nobody would see what the file becomes. A name
+    /// that would then seem to end in another of those types (`scan.obj.stl`) stays whole.
+    fn of(name: &str, types: &str) -> Option<Self> {
+        let path = Path::new(name);
+        let ext = path.extension()?.to_str()?;
+        let ends_in_type = path
+            .file_stem()
+            .and_then(|stem| Path::new(stem).extension()?.to_str())
+            .is_some_and(|e| has_type(types, e));
+        if ext.is_empty() || !has_type(types, ext) || ends_in_type {
+            return None;
+        }
+        Some(Self {
+            shown: name[..name.len() - ext.len() - 1].to_owned(),
+            ext: ext.to_owned(),
+        })
+    }
+
+    /// The type to save as with the filter `chosen`: its own one wins, as in Windows' window, unless
+    /// it takes the name's type too or is for all files.
+    fn saved_as(&self, chosen: &str) -> String {
+        first_ext(chosen)
+            .filter(|_| !has_type(chosen, &self.ext))
+            .unwrap_or_else(|| self.ext.clone())
+    }
+}
+
+/// `name` as a window's name box shows it: without its type in a Save window while file name
+/// extensions are hidden ([`HiddenType`]).
+fn name_shown(req: &Request, name: String, cx: &mut App) -> (String, Option<HiddenType>) {
+    let hides =
+        req.mode == Mode::Save && !SettingsStore::global(cx).read(cx).settings.show_extensions;
+    let hidden = hides
+        .then(|| HiddenType::of(&name, &offered_types(req)))
+        .flatten();
+    let shown = hidden.as_ref().map_or(name, |h| h.shown.clone());
+    (shown, hidden)
+}
+
+/// Puts `name` in the name box, as [`name_shown`] shows it.
+fn show_name(s: &PickSession, name: String, cx: &mut App) {
+    let (shown, hidden) = name_shown(&s.req, name, cx);
+    *s.hidden_type.borrow_mut() = hidden;
+    s.name_input
+        .update(cx, |input, cx| input.set_text(shown, cx));
+}
+
+/// The name a Save window takes from the file `path` picked in it: its path below the folder shown
+/// (`dir`), as a search result or a row of an expanded folder is saved where it is.
+fn name_to_save(path: &Path, dir: Option<&Path>) -> String {
+    let below = dir.and_then(|dir| path.strip_prefix(dir).ok());
+    below.unwrap_or(path).to_string_lossy().into_owned()
+}
+
 /// Whether a name typed for saving still needs [`save_ext`], decided like Windows' own dialog: it
 /// has no extension, or one that is no file type (`lower.stl_edited`, `v1.2`). `types` holds the
 /// patterns of every filter the app offers, `chosen` the ones in use; with "All files" chosen an
@@ -906,12 +994,7 @@ fn lacks_type(name: &Path, chosen: &str, types: &str, registered: &dyn Fn(&str) 
     let Some(ext) = name.extension().and_then(|e| e.to_str()) else {
         return name.extension().is_none();
     };
-    first_ext(chosen).is_some()
-        && !types
-            .split(';')
-            .filter_map(|p| p.trim().strip_prefix("*."))
-            .any(|e| e.eq_ignore_ascii_case(ext))
-        && !registered(ext)
+    first_ext(chosen).is_some() && !has_type(types, ext) && !registered(ext)
 }
 
 /// Rewrites `name` when the user switches Save file-type filter from `old_spec` to `new_spec`
@@ -922,12 +1005,7 @@ pub(crate) fn renamed_for_type(name: &str, old_spec: &str, new_spec: &str) -> Op
     if stem.is_empty() || ext.eq_ignore_ascii_case(&to) {
         return None;
     }
-    let matches_old = old_spec
-        .split(';')
-        .map(str::trim)
-        .filter_map(|p| p.strip_prefix("*."))
-        .any(|e| e.eq_ignore_ascii_case(ext));
-    matches_old.then(|| format!("{stem}.{to}"))
+    has_type(old_spec, ext).then(|| format!("{stem}.{to}"))
 }
 
 /// Validates that every normal component of `target` is legal on Windows filesystems.
@@ -977,9 +1055,11 @@ pub(crate) fn sync_name(ws: &Workspace, s: &PickSession, cx: &mut App) {
     }
     s.last_selection.borrow_mut().clone_from(&wanted);
     s.error.borrow_mut().take();
-    let text = names_text(&wanted);
-    s.name_input
-        .update(cx, |input, cx| input.set_text(text, cx));
+    let text = match wanted.as_slice() {
+        [one] if s.req.mode == Mode::Save => name_to_save(one, view.read(cx).display_path()),
+        _ => names_text(&wanted),
+    };
+    show_name(s, text, cx);
 }
 
 /// Completes the picker session with `paths`, updates remembered folder, and closes the window.
@@ -1092,12 +1172,8 @@ pub(crate) fn picked(
         }
         Mode::Save => {
             if let Some(path) = paths.into_iter().next() {
-                let name = path
-                    .file_name()
-                    .map_or_default(|n| n.to_string_lossy().into_owned());
-                session
-                    .name_input
-                    .update(cx, |input, cx| input.set_text(name, cx));
+                let name = name_to_save(&path, ws.active_view().read(cx).display_path());
+                show_name(&session, name, cx);
                 accept(ws, window, cx);
             }
         }
@@ -1106,6 +1182,7 @@ pub(crate) fn picked(
 
 /// Snapshot of picker UI state validated on a background thread so slow/offline SMB shares never
 /// block the GPUI UI thread.
+#[derive(Clone)]
 #[expect(
     clippy::struct_excessive_bools,
     reason = "mirrors the distinct COM picker validation flags"
@@ -1122,6 +1199,8 @@ struct AcceptQuery {
     default_ext: String,
     dir: Option<PathBuf>,
     trimmed: String,
+    /// The type the name box left out, in a Save window.
+    hidden: Option<HiddenType>,
     sel: Vec<(PathBuf, bool)>,
 }
 
@@ -1150,6 +1229,18 @@ fn resolve_accept_query(
     shortcut: &dyn Fn(&Path) -> Option<(PathBuf, bool)>,
     registered: &dyn Fn(&str) -> bool,
 ) -> AcceptOutcome {
+    if let Some(hidden) = &q.hidden
+        && hidden.shown.trim() == q.trimmed
+    {
+        // Untouched, the name is the whole one: also before looking for a folder or a shortcut
+        // called that, which `scan` may be beside `scan.stl`.
+        let whole = AcceptQuery {
+            trimmed: format!("{}.{}", hidden.shown, hidden.saved_as(&q.spec)),
+            hidden: None,
+            ..q.clone()
+        };
+        return resolve_accept_query(&whole, shortcut, registered);
+    }
     let local_dir = q.dir.as_deref().filter(|p| !arke_core::site::off_disk(p));
     if q.mode != Mode::Folder
         && let Some(link) = typed_shortcut(local_dir, &q.trimmed)
@@ -1260,8 +1351,14 @@ fn resolve_accept_save(
     if !valid_save_target(&target) {
         return AcceptOutcome::Error(AcceptError::InvalidName);
     }
-    if lacks_type(&target, &q.spec, &q.types, registered)
-        && let Some(ext) = save_ext(&q.spec, &q.default_ext)
+    // Typed over a name whose type isn't shown: still that type, for all files too, where a name
+    // is otherwise saved as typed.
+    let spec = q.hidden.as_ref().map_or_else(
+        || q.spec.clone(),
+        |hidden| format!("*.{}", hidden.saved_as(&q.spec)),
+    );
+    if lacks_type(&target, &spec, &q.types, registered)
+        && let Some(ext) = save_ext(&spec, &q.default_ext)
     {
         // Added after what was typed: `set_extension` would cut `.stl_edited` off.
         target.as_mut_os_string().push(format!(".{ext}"));
@@ -1292,13 +1389,7 @@ pub(crate) fn accept(ws: &mut Workspace, window: &mut Window, cx: &mut Context<W
         file_must_exist: session.req.file_must_exist,
         overwrite_prompt: session.req.overwrite_prompt,
         spec: session.patterns(),
-        types: session
-            .req
-            .filters
-            .iter()
-            .map(|f| f.spec.as_str())
-            .collect::<Vec<_>>()
-            .join(";"),
+        types: offered_types(&session.req),
         default_ext: session.req.default_ext.clone(),
         dir: view.display_path().map(Path::to_path_buf),
         trimmed: session
@@ -1307,6 +1398,7 @@ pub(crate) fn accept(ws: &mut Workspace, window: &mut Window, cx: &mut Context<W
             .committed_text()
             .trim()
             .to_owned(),
+        hidden: session.hidden_type.borrow().clone(),
         sel: view.selection_with_kind(),
     };
     let shell = Arc::clone(&view.services.shell);
@@ -1358,9 +1450,7 @@ fn navigate_picker(ws: &mut Workspace, to: PathBuf, cx: &mut Context<Workspace>)
     view.update(cx, |e, cx| e.navigate(to, NavKind::New, cx));
     if let Some(session) = ws.picker() {
         session.cancel_pending_accept();
-        session
-            .name_input
-            .update(cx, |input, cx| input.set_text("", cx));
+        show_name(session, String::new(), cx);
         session.error.borrow_mut().take();
     }
     cx.notify();
@@ -1384,10 +1474,11 @@ fn select_filter(ws: &mut Workspace, new_ix: u32, cx: &mut Context<Workspace>) {
     let new_spec = session.patterns();
     if session.req.mode == Mode::Save {
         let current = session.name_input.read(cx).committed_text();
+        if let Some(hidden) = session.hidden_type.borrow_mut().as_mut() {
+            hidden.ext = hidden.saved_as(&new_spec);
+        }
         if let Some(updated) = renamed_for_type(&current, &old_spec, &new_spec) {
-            session
-                .name_input
-                .update(cx, |input, cx| input.set_text(updated, cx));
+            show_name(&session, updated, cx);
         }
     }
     let filter = session.picker_filter();
@@ -2477,6 +2568,7 @@ mod tests {
                 default_ext: "obj".into(),
                 dir: Some(tmp.path().to_path_buf()),
                 trimmed: name.into(),
+                hidden: None,
                 sel: Vec::new(),
             };
             match resolve_accept_query(&query, &|_| None, &|ext| ext == "pdf") {
@@ -2506,6 +2598,97 @@ mod tests {
             "all files: as typed"
         );
         assert_eq!(saved("lower", "*.*"), "lower.obj");
+    }
+
+    /// A Save window's box without the file type, and back: what the box shows for `name`, and what
+    /// saving `typed` there gives with the filter `spec`.
+    #[test]
+    fn a_hidden_type_goes_back_on_when_saving() {
+        const TYPES: &str = "*.obj;*.stl;*.jpg;*.jpeg;*.*";
+        let shown = |name: &str| HiddenType::of(name, TYPES).map(|h| h.shown);
+        assert_eq!(shown("scan_u.stl").as_deref(), Some("scan_u"));
+        assert_eq!(shown("scan_u.STL").as_deref(), Some("scan_u"));
+        assert_eq!(shown("scan v1.2.stl").as_deref(), Some("scan v1.2"));
+        assert_eq!(shown("notes.pdf"), None, "no type the app offers");
+        assert_eq!(shown("scan_u"), None);
+        assert_eq!(shown("*.stl").as_deref(), Some("*"));
+        assert_eq!(shown(".stl"), None, "a name, not a type");
+        assert_eq!(shown("scan.obj.stl"), None, "would look like an .obj");
+
+        let tmp = tempfile::tempdir().unwrap();
+        let at = |name: &str| tmp.path().join(name);
+        let save = |name: &str, typed: Option<&str>, spec: &str| {
+            let hidden = HiddenType::of(name, TYPES);
+            let shown = hidden.as_ref().map_or(name, |h| h.shown.as_str());
+            let query = AcceptQuery {
+                mode: Mode::Save,
+                multi: false,
+                takes_folders: false,
+                file_must_exist: false,
+                overwrite_prompt: true,
+                spec: spec.into(),
+                types: TYPES.into(),
+                default_ext: String::new(),
+                dir: Some(tmp.path().to_path_buf()),
+                trimmed: typed.unwrap_or(shown).trim().to_owned(),
+                hidden,
+                sel: Vec::new(),
+            };
+            resolve_accept_query(&query, &|_| None, &|ext| ext == "pdf")
+        };
+        let finish = |name: &str| AcceptOutcome::Finish {
+            paths: vec![at(name)],
+            is_folder: false,
+        };
+        assert_eq!(save("scan_u.stl", None, "*.stl"), finish("scan_u.stl"));
+        assert_eq!(save("scan_u.STL", None, "*.stl"), finish("scan_u.STL"));
+        assert_eq!(
+            save("scan v1.2.stl", None, "*.stl"),
+            finish("scan v1.2.stl")
+        );
+        // One of several types of the chosen filter, and all files: the name's own type.
+        assert_eq!(save("a.jpeg", None, "*.jpg;*.jpeg"), finish("a.jpeg"));
+        assert_eq!(save("scan_u.obj", None, "*.*"), finish("scan_u.obj"));
+        assert_eq!(save("scan_u.obj", None, ""), finish("scan_u.obj"));
+        // The chosen filter's type wins over the name's.
+        assert_eq!(save("scan_u.obj", None, "*.stl"), finish("scan_u.stl"));
+        // Edited: the type stays, also after an ending that is none.
+        assert_eq!(save("scan_u.stl", Some("new"), "*.stl"), finish("new.stl"));
+        assert_eq!(save("scan_u.stl", Some("new"), "*.*"), finish("new.stl"));
+        assert_eq!(save("s.stl", Some("s v1.2"), "*.*"), finish("s v1.2.stl"));
+        // A type typed in full is what is saved, once.
+        assert_eq!(save("s.stl", Some("s.stl"), "*.stl"), finish("s.stl"));
+        assert_eq!(save("s.stl", Some("s.obj"), "*.*"), finish("s.obj"));
+        assert_eq!(save("s.stl", Some("s.pdf"), "*.*"), finish("s.pdf"));
+
+        // A folder of the same name isn't opened instead, and the file asked about is the real one.
+        std::fs::create_dir(at("scan_u")).unwrap();
+        assert_eq!(save("scan_u.stl", None, "*.stl"), finish("scan_u.stl"));
+        std::fs::write(at("scan_u.stl"), b"x").unwrap();
+        assert_eq!(
+            save("scan_u.obj", None, "*.stl"),
+            AcceptOutcome::AskOverwrite(at("scan_u.stl"))
+        );
+        assert_eq!(save("scan_u.obj", None, "*.*"), finish("scan_u.obj"));
+        assert_eq!(
+            save("other.stl", Some("scan_u"), "*.stl"),
+            AcceptOutcome::Navigate(at("scan_u")),
+            "typed: the folder"
+        );
+    }
+
+    /// A file picked in the search results or in an expanded folder is saved where it is.
+    #[test]
+    fn a_file_picked_below_the_folder_keeps_its_place() {
+        let dir = Path::new("scans");
+        let name = |path: &Path| name_to_save(path, Some(dir));
+        assert_eq!(name(&dir.join("a.stl")), "a.stl");
+        let below = Path::new("old").join("a.stl");
+        assert_eq!(name(&dir.join(&below)), below.to_string_lossy());
+        let hidden = HiddenType::of(&below.to_string_lossy(), "*.stl").unwrap();
+        assert_eq!(hidden.shown, Path::new("old").join("a").to_string_lossy());
+        let elsewhere = Path::new("elsewhere").join("a.stl");
+        assert_eq!(name(&elsewhere), elsewhere.to_string_lossy());
     }
 
     #[test]
@@ -2550,6 +2733,7 @@ mod tests {
             default_ext: "psd".into(),
             dir: Some(PathBuf::from("sftp://user@host/home")),
             trimmed: "out.psd".into(),
+            hidden: None,
             sel: Vec::new(),
         };
         assert_eq!(
@@ -2590,6 +2774,7 @@ mod tests {
             default_ext: String::new(),
             dir: Some(tmp.path().to_path_buf()),
             trimmed: "nope.txt".into(),
+            hidden: None,
             sel: Vec::new(),
         };
         assert_eq!(

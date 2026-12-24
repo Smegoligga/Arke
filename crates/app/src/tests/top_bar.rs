@@ -238,6 +238,7 @@ fn each_pane_keeps_its_own_filter(cx: &mut TestAppContext) {
     let right = split(&ws, &left, cx);
     left.update(cx, |_, cx| cx.emit(ExplorerEvent::Activated));
     settle(cx);
+    super::search::filter_this_folder(cx);
     cx.dispatch_action(FocusFilter);
     cx.simulate_input("qu");
     settle(cx);
@@ -350,6 +351,7 @@ fn a_press_outside_the_path_input_ends_editing(cx: &mut TestAppContext) {
 fn the_pane_row_has_no_query_description(cx: &mut TestAppContext) {
     let (_ws, view, cx) = open_deep(cx, 1000.);
     let before = bounds(cx, "path-bar").size.width;
+    super::search::filter_this_folder(cx);
     cx.dispatch_action(FocusFilter);
     cx.simulate_input("file");
     settle(cx);

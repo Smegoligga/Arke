@@ -2035,6 +2035,7 @@ fn enter_on_a_found_folder_moves_to_the_list(cx: &mut TestAppContext) {
     let (ws, cx) = setup_workspace(cx, fs, r"C:\t");
     let view = ws.update(cx, |ws, _| ws.active_view().clone());
     wait_until(cx, &view, "load", loaded(r"C:\t"));
+    super::search::filter_this_folder(cx);
     cx.simulate_keystrokes("ctrl-f");
     cx.simulate_input("needle");
     cx.run_until_parked();

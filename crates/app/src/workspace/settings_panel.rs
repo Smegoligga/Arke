@@ -195,6 +195,8 @@ pub(crate) struct SettingsPanel {
     pub(super) dialog_machine_enabled: bool,
     /// Whether an elevated UAC machine-dialog toggle is currently running.
     pub(super) dialog_machine_pending: bool,
+    /// How the last such toggle ended, shown under its row.
+    dialog_machine_note: Option<dialog::MachineNote>,
     /// Installed out-of-process preview plugins discovered asynchronously off the UI thread.
     pub(super) preview_plugins: Vec<crate::explorer::preview_plugins::PluginEntry>,
     /// The keyboard on the rows of the "Open with" programs (#836).
@@ -865,6 +867,7 @@ impl SettingsPanel {
             dialog_app_input,
             dialog_machine_enabled: false,
             dialog_machine_pending: false,
+            dialog_machine_note: None,
             preview_plugins: Vec::new(),
             menu_rows: super::menuprefs::RowKeys::default(),
             menu_editor: None,

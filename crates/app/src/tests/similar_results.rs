@@ -315,6 +315,7 @@ fn this_folder<'a>(
     let shell = Arc::new(FakeShell::default());
     let (view, cx) = setup(cx, fs, Arc::clone(&shell), r"C:\h");
     wait_until(cx, &view, "load", loaded(r"C:\h"));
+    super::search::filter_this_folder(cx);
     cx.dispatch_action(FocusFilter);
     cx.simulate_input(query);
     view.update(cx, |v, _| assert_eq!(v.scope(), Scope::Here));
@@ -448,6 +449,7 @@ fn this_folder_reads_the_files_whose_name_matches_as_typed(cx: &mut TestAppConte
     }
     let (view, cx) = setup(cx, fs, Arc::default(), r"C:\r");
     wait_until(cx, &view, "load", loaded(r"C:\r"));
+    super::search::filter_this_folder(cx);
     cx.dispatch_action(FocusFilter);
     cx.simulate_input("notes content:invoice");
     wait_until_ticking(cx, &view, "read", |v| !v.content_searching());

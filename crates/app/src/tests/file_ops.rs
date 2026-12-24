@@ -25,6 +25,7 @@ fn delete_after_filtering_never_hits_hidden_items(cx: &mut TestAppContext) {
     // nothing.
     cx.simulate_keystrokes("down down");
     assert_eq!(view.update(cx, |v, _| selected_names(v)), ["beta.txt"]);
+    super::search::filter_this_folder(cx);
     cx.dispatch_action(FocusFilter);
     cx.simulate_input("gamma");
     view.update(cx, |v, _| {

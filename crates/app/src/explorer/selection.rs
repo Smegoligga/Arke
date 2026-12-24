@@ -639,13 +639,23 @@ impl Explorer {
         cx.notify();
     }
 
-    /// Monotonic selection revision counter for cheap change detection.
+    /// Monotonic selection revision counter for cheap change detection: the folder's, or the
+    /// search results' while they show.
     pub(crate) const fn selection_revision(&self) -> u64 {
-        self.selection.revision()
+        if self.search.mode {
+            self.search_pick.selection.revision()
+        } else {
+            self.selection.revision()
+        }
     }
 
-    /// Currently selected entries as `(full_path, is_dir)` pairs.
+    /// Currently selected entries as `(full_path, is_dir)` pairs. In search results only what the
+    /// user selected: the first hit, which counts as selected elsewhere, changes with every key
+    /// typed.
     pub(crate) fn selection_with_kind(&self) -> Vec<(PathBuf, bool)> {
+        if self.search.mode && !self.search_pick.picked {
+            return Vec::new();
+        }
         self.menu_targets()
     }
 

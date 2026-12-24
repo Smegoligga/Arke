@@ -212,12 +212,12 @@ fn home_hides_recent_files_when_windows_does(cx: &mut TestAppContext) {
     assert_eq!(*shell.recent_limit.lock(), None, "the list wasn't read");
 }
 
-/// Ctrl+F opens the search box where the setting says (#513); the default is this folder, and
-/// Ctrl+F in the box goes back to this folder.
+/// Ctrl+F opens the search box where the setting says (#513); the default is the subfolders too,
+/// as in File Explorer, and Ctrl+F in the box goes back to this folder.
 #[gpui::test]
 fn ctrl_f_opens_the_search_box_in_the_default_scope(cx: &mut TestAppContext) {
     use crate::explorer::scope::Scope;
-    assert_eq!(Settings::default().search_default, Scope::Here);
+    assert_eq!(Settings::default().search_default, Scope::Subfolders);
     let fs = FakeFs::new();
     fs.insert_dir(r"C:\t", vec![file("a.txt", 1)]);
     let (ws, cx) = setup_workspace(cx, fs, r"C:\t");
@@ -227,7 +227,7 @@ fn ctrl_f_opens_the_search_box_in_the_default_scope(cx: &mut TestAppContext) {
 
     cx.dispatch_action(FocusFilter);
     cx.run_until_parked();
-    assert_eq!(scope(cx), Scope::Here, "the default is this folder");
+    assert_eq!(scope(cx), Scope::Subfolders);
 
     for wanted in [Scope::Subfolders, Scope::Computer] {
         cx.update(|_, cx| {
@@ -270,6 +270,7 @@ fn clicking_the_search_box_starts_on_the_default_scope(cx: &mut TestAppContext) 
     cx.simulate_resize(gpui::size(px(1400.), px(800.)));
     cx.run_until_parked();
     let scope = |cx: &mut VisualTestContext| view.update(cx, |v, _| v.scope());
+    set_search_default(Scope::Here, cx);
     let click_box = |cx: &mut VisualTestContext| {
         let at = cx
             .debug_bounds("filter-box")

@@ -1,8 +1,9 @@
 //! Fork satellite module for `Explorer`: Open / Save picker mode & file-type filter plus live
 //! `CatalogStore` change reactivity.
 
-use arke_core::Entry;
 use arke_core::index_query::Query;
+use arke_core::wildcard::Wildcard;
+use arke_core::{Entry, SearchResults};
 use gpui::{Context, Entity};
 
 use super::Explorer;
@@ -50,6 +51,44 @@ impl PickerFilter {
         }
         arke_dialog::proto::matches(&self.spec, &entry.name)
     }
+
+    /// The filter as name patterns for a search of the subfolders ([`Query::offered`]), so it
+    /// adds only what the folder's own list would show. Folders only: a pattern no file matches.
+    pub(super) fn patterns(&self) -> Vec<Wildcard> {
+        if self.folders_only {
+            return vec![Wildcard::default()];
+        }
+        if !self.is_active() {
+            return Vec::new();
+        }
+        self.spec
+            .split(';')
+            .map(str::trim)
+            .filter(|p| !p.is_empty())
+            .map(Wildcard::new)
+            .collect()
+    }
+
+    /// `results` of the whole PC without the files this filter hides: the index is asked by the
+    /// text typed alone.
+    pub(super) fn keep(&self, mut results: SearchResults) -> SearchResults {
+        if !self.is_active() {
+            return results;
+        }
+        let exact = results.hits.len().saturating_sub(results.similar);
+        let mut similar = 0;
+        let mut kept = Vec::with_capacity(results.hits.len());
+        for (ix, hit) in results.hits.iter().enumerate() {
+            if self.allows(&hit.entry) {
+                similar += usize::from(ix >= exact);
+                kept.push(std::sync::Arc::clone(hit));
+            }
+        }
+        results.matched = u32::try_from(kept.len()).unwrap_or(u32::MAX);
+        results.similar = similar;
+        results.hits = std::sync::Arc::new(kept);
+        results
+    }
 }
 
 impl Explorer {
@@ -88,6 +127,9 @@ impl Explorer {
             return;
         }
         self.picker_filter = filter;
+        if self.search.mode {
+            self.update_search(cx);
+        }
         self.ensure_filtered(cx);
         self.resolve_cursor();
         cx.notify();

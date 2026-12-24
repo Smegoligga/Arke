@@ -509,6 +509,10 @@ impl Explorer {
                 // keeps it, as a query keeps it there; Esc in the empty box brings the path back.
                 if self.display.search_in_path && self.search_held() {
                     self.reset_filter(cx);
+                    // Still in the box: what is typed next searches where a box just entered does.
+                    if let Some(wanted) = self.scope_on_entering(false, cx) {
+                        self.set_scope(wanted, cx);
+                    }
                     cx.notify();
                     return;
                 }

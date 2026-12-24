@@ -739,6 +739,7 @@ impl Explorer {
                     |f| to_results(f, generation),
                 );
                 super::catalog_scope::append_offline_hits(&mut results, offline_hits);
+                let results = this.picker_filter.keep(results);
                 let results = this.without_gone(results);
                 let results = this.arrange_results(results);
                 this.show_search_results(results);

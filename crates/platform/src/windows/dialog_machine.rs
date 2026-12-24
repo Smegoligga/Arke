@@ -281,6 +281,9 @@ pub fn unregister_machine() -> std::io::Result<()> {
     Ok(())
 }
 
+/// Exit code of the elevated run when Windows refused the change: its own `ERROR_ACCESS_DENIED`.
+pub const ACCESS_DENIED: u8 = 5;
+
 /// Launches the running `arke.exe` elevated via UAC (`ShellExecuteExW("runas")` + wait) to
 /// register or restore machine-wide (`HKLM`) dialog interception for Administrator applications.
 /// Blocks until the elevated helper exits; call from a background thread.
@@ -293,6 +296,9 @@ pub fn launch_elevated_toggle(enable: bool) -> std::io::Result<()> {
     };
     match super::run_elevated(&exe, flag) {
         Ok(0) => Ok(()),
+        Ok(code) if code == u32::from(ACCESS_DENIED) => {
+            Err(std::io::Error::from_raw_os_error(i32::from(ACCESS_DENIED)))
+        }
         Ok(code) => Err(std::io::Error::other(format!(
             "elevated dialog toggle exited with code {code}"
         ))),

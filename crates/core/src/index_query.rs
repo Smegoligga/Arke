@@ -163,6 +163,9 @@ pub struct Query {
     /// Explorer-style name patterns (`*.*`, `a*b`, `x?`), compiled once by [`Self::parse`]; a
     /// name must match all of them. Filters like the rest: a walk applies them as it goes.
     pub globs: Vec<Wildcard>,
+    /// Name patterns set by the window searching, not typed: an Open or Save window shows only
+    /// the files of one type. A file must match one of them, folders always pass. Empty: all.
+    pub offered: Vec<Wildcard>,
     /// How the name text matches (not part of the typed text; [`Self::parse`] gives
     /// [`NameMatch::Any`]).
     pub names: NameMatch,
@@ -215,6 +218,11 @@ impl Query {
             || !self.globs.is_empty()
     }
 
+    /// Whether a walk has to ask [`Self::accepts`]: a filter is set, typed or not.
+    pub fn narrows(&self) -> bool {
+        self.has_filters() || !self.offered.is_empty()
+    }
+
     /// Text to search for inside per-file user notes: `note:` with something after it.
     pub fn note_needle(&self) -> Option<&str> {
         self.note.as_deref().filter(|n| !n.trim().is_empty())
@@ -245,6 +253,7 @@ impl Query {
             && self.tags == other.tags
             && self.note_needle() == other.note_needle()
             && self.globs == other.globs
+            && self.offered == other.offered
             && self.content_needle() == other.content_needle()
     }
 
@@ -257,6 +266,9 @@ impl Query {
             _ => {}
         }
         if !self.globs.iter().all(|g| g.is_match(name)) {
+            return false;
+        }
+        if !is_dir && !self.offered.is_empty() && !self.offered.iter().any(|p| p.is_match(name)) {
             return false;
         }
         if !self.ext.is_empty() {

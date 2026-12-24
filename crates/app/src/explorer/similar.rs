@@ -175,6 +175,7 @@ impl Explorer {
         if self.search.flat && query.kind.is_none() {
             query.kind = Some(iq::Kind::File);
         }
+        query.offered = self.picker_filter.patterns();
         query
     }
 

@@ -1,12 +1,13 @@
 //! Settings rows for Windows' Open / Save file dialog replacement (`arke_dialog.dll`).
 
-use gpui::{AnyElement, ClickEvent, Context, Entity, Window, div, prelude::*};
+use gpui::{AnyElement, ClickEvent, Context, Entity, SharedString, Window, div, prelude::*, svg};
 use rust_i18n::t;
 
 use super::rows::{card, icon_col, needs, set, sub_row_with, switch};
 use super::{Page, SettingsPanel};
+use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
-use crate::components::{Button, IconButton, IconButtonSize, field};
+use crate::components::{Badge, Button, IconButton, IconButtonSize, field};
 use crate::settings::SettingsStore;
 use crate::text_input::{InputEvent, TextInput};
 use crate::theme;
@@ -101,6 +102,77 @@ pub(super) fn probe_machine_state(cx: &mut Context<SettingsPanel>) {
     .detach();
 }
 
+/// How the last press of the Administrator apps button ended, said under its row until the next.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum MachineNote {
+    On,
+    Off,
+    /// It is as it was, with the reason.
+    Failed(String),
+}
+
+impl MachineNote {
+    /// After `ran`, which was to turn it on (`wanted`) or off: `now` is what the registry says,
+    /// which decides, whatever the elevated run reported.
+    fn of(wanted: bool, now: bool, ran: std::io::Result<()>) -> Self {
+        match (now == wanted, ran) {
+            (true, _) if now => Self::On,
+            (true, _) => Self::Off,
+            (false, Err(err)) => Self::Failed(err.to_string()),
+            (false, Ok(())) => Self::Failed(t!("dialog_admin.not_kept").into_owned()),
+        }
+    }
+
+    fn render(&self) -> AnyElement {
+        // A failure interrupts the screen reader; the rest wait their turn.
+        let (icon, color, role, text) = match self {
+            Self::On => (
+                Icon::Check,
+                theme::signal(),
+                gpui::Role::Status,
+                t!("dialog_admin.turned_on").into_owned(),
+            ),
+            Self::Off => (
+                Icon::Check,
+                theme::signal(),
+                gpui::Role::Status,
+                t!("dialog_admin.turned_off").into_owned(),
+            ),
+            Self::Failed(why) => (
+                Icon::Close,
+                theme::danger(),
+                gpui::Role::Alert,
+                t!("dialog_admin.failed", error = why).into_owned(),
+            ),
+        };
+        let text = SharedString::from(text);
+        div()
+            .id("dialog-admin-note")
+            .a11y_live(role, text.clone())
+            .pl(theme::s_16() + icon_col() + theme::s_16())
+            .pr(theme::s_16())
+            .pb(theme::s_12())
+            .flex()
+            .items_center()
+            .gap(theme::s_8())
+            .child(
+                svg()
+                    .path(icon.path())
+                    .flex_none()
+                    .size(theme::icon_sm())
+                    .text_color(color),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .text_size(theme::fs_12())
+                    .child(text),
+            )
+            .into_any_element()
+    }
+}
+
 /// Opt-in machine-wide (`HKLM`) dialog registration for Administrator apps (UAC).
 pub(super) fn dialog_admin_apps(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -> AnyElement {
     let enabled = p.panel.dialog_machine_enabled;
@@ -123,32 +195,52 @@ pub(super) fn dialog_admin_apps(p: &Page<'_>, cx: &mut Context<SettingsPanel>) -
                 return;
             }
             this.dialog_machine_pending = true;
+            this.dialog_machine_note = None;
             cx.notify();
             let target = !enabled;
             let (tx, rx) = flume::bounded(1);
             crate::explorer::spawn_thread("dialog-hklm-uac", move || {
-                if let Err(err) = crate::platform::dialog::launch_elevated_machine_toggle(target) {
+                let ran = crate::platform::dialog::launch_elevated_machine_toggle(target);
+                if let Err(err) = &ran {
                     log::info!("dialog HKLM toggle did not complete: {err}");
                 }
-                let _ = tx.send(crate::platform::dialog::is_machine_enabled());
+                let _ = tx.send((crate::platform::dialog::is_machine_enabled(), ran));
             });
             cx.spawn(async move |this, cx| {
                 let now = rx.recv_async().await.ok();
                 let _ = this.update(cx, |panel, cx| {
                     panel.dialog_machine_pending = false;
-                    if let Some(now) = now {
+                    if let Some((now, ran)) = now {
                         panel.dialog_machine_enabled = now;
+                        panel.dialog_machine_note = Some(MachineNote::of(target, now, ran));
                     }
                     cx.notify();
                 });
             })
             .detach();
         }));
-    unless_portable(sub_row_with(
-        t!("dialog_admin.title"),
-        Some(desc),
-        btn.into_any_element(),
-    ))
+    let control = div()
+        .flex()
+        .items_center()
+        .gap(theme::s_8())
+        .when(enabled, |d| {
+            d.child(Badge::new(t!("onboarding.on").into_owned()))
+        })
+        .child(btn)
+        .into_any_element();
+    unless_portable(
+        div()
+            .flex()
+            .flex_col()
+            .child(sub_row_with(t!("dialog_admin.title"), Some(desc), control))
+            .children(
+                p.panel
+                    .dialog_machine_note
+                    .as_ref()
+                    .map(MachineNote::render),
+            )
+            .into_any_element(),
+    )
 }
 
 /// Apps that keep Windows' own Open/Save file dialog instead of Arke.
@@ -287,5 +379,26 @@ impl SettingsPanel {
             InputEvent::Confirm => self.add_dialog_excluded_app(window, cx),
             InputEvent::Cancel => window.focus(&self.focus, cx),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::MachineNote;
+
+    /// The registry decides what the row says; a change that didn't happen has its reason.
+    #[test]
+    fn the_note_says_what_the_registry_holds() {
+        let refused = || Err(std::io::Error::other("refused"));
+        assert_eq!(MachineNote::of(true, true, Ok(())), MachineNote::On);
+        assert_eq!(MachineNote::of(false, false, Ok(())), MachineNote::Off);
+        assert_eq!(MachineNote::of(true, true, refused()), MachineNote::On);
+        let failed = MachineNote::Failed("refused".to_owned());
+        assert_eq!(MachineNote::of(true, false, refused()), failed);
+        assert_eq!(MachineNote::of(false, true, refused()), failed);
+        assert!(matches!(
+            MachineNote::of(true, false, Ok(())),
+            MachineNote::Failed(why) if !why.is_empty()
+        ));
     }
 }

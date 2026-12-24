@@ -98,7 +98,7 @@ settings! {
         pinned favorites quick_access_seen recycle_pinned recent one_tab_per_folder
         double_click_closes_tab preview_pane
         external_preview external_preview_switch global_search search_skip_build_dirs
-        search_history remember_folders remember_commands home_recent_files search_network
+        search_default_subfolders search_history remember_folders remember_commands home_recent_files search_network
         search_network_auto search_network_excluded
         search_skipped_drives search_excluded net_places net_places_removed remote_places
         insecure_http dav_redirects place_names favorite_names favorite_files hidden_places sidebar_collapsed

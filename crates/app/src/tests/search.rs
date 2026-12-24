@@ -174,6 +174,7 @@ fn live_filter_small_and_large_directories(cx: &mut TestAppContext) {
     let (view, cx) = setup(cx, fs, Arc::clone(&shell), r"C:\f");
     wait_until(cx, &view, "load", loaded(r"C:\f"));
 
+    filter_this_folder(cx);
     cx.dispatch_action(FocusFilter);
     cx.simulate_input("bra");
     assert_eq!(view.update(cx, |v, _| view_names(v)), ["bravo.txt"]);
@@ -212,6 +213,82 @@ fn live_filter_small_and_large_directories(cx: &mut TestAppContext) {
     );
 }
 
+/// The search box starts on this folder alone, as set in Settings, for a test of its filter.
+pub(super) fn filter_this_folder(cx: &mut VisualTestContext) {
+    cx.update(|_, cx| {
+        crate::settings::SettingsStore::global(cx).update(cx, |s, cx| {
+            s.update(
+                |st| st.search_default = crate::explorer::scope::Scope::Here,
+                cx,
+            );
+        });
+    });
+}
+
+/// Typed into the box as it comes, a search reaches every level below the folder shown, which stays
+/// listed until something is typed.
+#[gpui::test]
+fn the_box_searches_every_level_below_by_default(cx: &mut TestAppContext) {
+    let root = Path::new(if cfg!(windows) { r"C:\scans" } else { "/scans" });
+    let deep = Path::new("a").join("b").join("c");
+    let fs = FakeFs::new();
+    fs.insert_dir(root, vec![dir("a"), file("lower.stl", 1)]);
+    fs.insert_dir(root.join("a"), vec![dir("b")]);
+    fs.insert_dir(root.join("a").join("b"), vec![dir("c")]);
+    fs.insert_dir(root.join(&deep), vec![file("lower deep.stl", 1)]);
+    let found = deep.join("lower deep.stl").display().to_string();
+    let (view, cx) = setup(cx, fs, Arc::default(), root.to_str().unwrap());
+    wait_until(cx, &view, "load", loaded(root.to_str().unwrap()));
+    cx.dispatch_action(FocusFilter);
+    cx.run_until_parked();
+    assert_eq!(view.update(cx, |v, _| view_names(v)), ["a", "lower.stl"]);
+    cx.simulate_input("lower");
+    wait_until(cx, &view, "both", |v| {
+        let mut hits = final_hits(v);
+        hits.sort();
+        hits == [found.clone(), "lower.stl".to_owned()]
+    });
+}
+
+/// In an Open or Save window the search of the subfolders finds only the files of the type
+/// chosen, and only a hit the user selects counts as the window's selection.
+#[gpui::test]
+fn a_picker_searches_subfolders_for_its_file_type(cx: &mut TestAppContext) {
+    let root = Path::new(if cfg!(windows) { r"C:\scans" } else { "/scans" });
+    let fs = FakeFs::new();
+    fs.insert_dir(root, vec![dir("old")]);
+    fs.insert_dir(
+        root.join("old"),
+        vec![file("jaw.obj", 1), file("jaw.stl", 1)],
+    );
+    let (view, cx) = setup(cx, fs, Arc::default(), root.to_str().unwrap());
+    wait_until(cx, &view, "load", loaded(root.to_str().unwrap()));
+    let filter = |spec: &str| crate::explorer::PickerFilter {
+        folders_only: false,
+        spec: spec.to_owned(),
+    };
+    view.update(cx, |v, cx| v.set_picker_mode(filter("*.stl"), false, cx));
+    cx.dispatch_action(FocusFilter);
+    cx.simulate_input("jaw");
+    let stl = Path::new("old").join("jaw.stl");
+    let hit = stl.display().to_string();
+    wait_until(cx, &view, "the .stl", |v| final_hits(v) == [hit.clone()]);
+    view.update(cx, |v, _| {
+        assert_eq!(v.search.cursor, Some(0));
+        assert!(v.selection_with_kind().is_empty(), "nobody chose it");
+    });
+    let before = view.update(cx, |v, _| v.selection_revision());
+    cx.simulate_keystrokes("down home");
+    cx.run_until_parked();
+    view.update(cx, |v, _| {
+        assert_eq!(v.selection_with_kind(), [(root.join(&stl), false)]);
+        assert_ne!(v.selection_revision(), before);
+    });
+    // Another type chosen while the results show: searched again.
+    view.update(cx, |v, cx| v.set_picker_filter(filter("*.stl;*.obj"), cx));
+    wait_until(cx, &view, "both types", |v| final_hits(v).len() == 2);
+}
+
 /// The folder's filter ignores case: "Heronite" finds `heronite#2.0.0#abc.zip` (a Scoop cache).
 #[gpui::test]
 fn live_filter_ignores_case(cx: &mut TestAppContext) {
@@ -224,6 +301,7 @@ fn live_filter_ignores_case(cx: &mut TestAppContext) {
     let (view, cx) = setup(cx, fs, shell, r"C:\f");
     wait_until(cx, &view, "load", loaded(r"C:\f"));
 
+    filter_this_folder(cx);
     cx.dispatch_action(FocusFilter);
     cx.simulate_input("Heronite");
     assert_eq!(
@@ -382,6 +460,7 @@ fn filter_chips_and_content_search(cx: &mut TestAppContext) {
     fs.set_content(r"C:\c\sub\deep.md", b"# notes\nold invoice 7\n".to_vec());
     let (view, cx) = setup(cx, fs, Arc::default(), r"C:\c");
     wait_until(cx, &view, "load", loaded(r"C:\c"));
+    filter_this_folder(cx);
     cx.dispatch_action(FocusFilter);
     let chip = |cx: &mut VisualTestContext, facet: Facet, term: Option<&str>| {
         cx.update(|window, cx| {
@@ -487,6 +566,7 @@ fn content_search_finds_text_inside_documents(cx: &mut TestAppContext) {
     );
     let (view, cx) = setup(cx, fs, Arc::default(), r"C:\c");
     wait_until(cx, &view, "load", loaded(r"C:\c"));
+    filter_this_folder(cx);
     cx.dispatch_action(FocusFilter);
     cx.simulate_input("invoice");
     cx.update(|window, cx| view.update(cx, |v, cx| v.toggle_contents(window, cx)));
@@ -591,6 +671,7 @@ fn ctrl_f_in_the_box_returns_to_this_folder(cx: &mut TestAppContext) {
     let view = ws.update(cx, |ws, _| ws.active_view().clone());
     wait_until(cx, &view, "load", loaded(r"C:\t"));
     let in_box = in_search_box;
+    filter_this_folder(cx);
     cx.simulate_keystrokes("ctrl-f");
     view.update(cx, |v, _| assert_eq!(v.scope(), Scope::Here));
     cx.simulate_keystrokes("ctrl-k");
@@ -800,6 +881,7 @@ fn search_box_scopes_reach_the_whole_computer(cx: &mut TestAppContext) {
     assert!(!global.update(cx, |g, _| g.enabled()), "off by default");
 
     // This folder, subfolders, whole PC; the query stays.
+    filter_this_folder(cx);
     cx.dispatch_action(FocusFilter);
     cx.simulate_input("quarterly");
     view.update(cx, |v, _| assert_eq!(v.scope(), Scope::Here));
@@ -880,6 +962,7 @@ fn search_panel_keyboard(cx: &mut TestAppContext) {
     fs.insert_dir(r"C:\k", vec![file("a.jpg", 1), file("memo.txt", 1)]);
     let (view, cx) = setup(cx, fs, Arc::default(), r"C:\k");
     wait_until(cx, &view, "load", loaded(r"C:\k"));
+    filter_this_folder(cx);
     cx.dispatch_action(FocusFilter);
     cx.run_until_parked();
     let state = panel_read;
@@ -1127,6 +1210,7 @@ fn no_filter_match_offers_wider_scopes(cx: &mut TestAppContext) {
     fs.insert_dir(r"C:\w\sub", vec![file("needle.txt", 1)]);
     let (view, cx) = setup(cx, fs, Arc::default(), r"C:\w");
     wait_until(cx, &view, "load", loaded(r"C:\w"));
+    filter_this_folder(cx);
     cx.dispatch_action(FocusFilter);
     cx.simulate_input("needle");
     wait_until(cx, &view, "no filter match", |v| view_names(v).is_empty());

@@ -872,7 +872,7 @@ fn hand_root_items(
     progress: &Progress,
     found: &mut dyn FnMut(SearchHit),
 ) -> Option<Vec<PathBuf>> {
-    let filtered = spec.query.has_filters() || spec.query.content.is_some();
+    let filtered = spec.query.narrows() || spec.query.content.is_some();
     let skip_snapshots = skips_snapshots(spec);
     let mut dirs = Vec::new();
     for entry in items {
@@ -929,7 +929,7 @@ fn from_index(
     progress: &Progress,
     found: &mut dyn FnMut(SearchHit),
 ) -> FromIndex {
-    let filtered = spec.query.has_filters() || spec.query.content.is_some();
+    let filtered = spec.query.narrows() || spec.query.content.is_some();
     let mut handed = false;
     let mut stopped = false;
     let tree = source(&spec.root, spec.show_hidden, cancel, &mut |rel, entry| {
@@ -979,7 +979,7 @@ fn walk_items(
     progress: &Progress,
     found: &mut dyn FnMut(SearchHit),
 ) {
-    let filtered = spec.query.has_filters() || spec.query.content.is_some();
+    let filtered = spec.query.narrows() || spec.query.content.is_some();
     // A NAS's snapshots and recycle bin aren't entered, unless the search is inside one.
     let skip_snapshots = skips_snapshots(spec);
     // Set when this walk ends (cap reached, cancelled): queued folders aren't listed.
@@ -1245,6 +1245,48 @@ mod tests {
         assert_eq!(rels(&settle(&rx, g)), [r"src\main.rs"]);
         let g = svc.set_query("s*c", Clock::default());
         assert_eq!(rels(&settle(&rx, g)), ["src"]);
+    }
+
+    /// The file types an Open or Save window shows hold in subfolders too, whatever is typed;
+    /// folders always pass, and a blank search still lists nothing.
+    #[test]
+    fn offered_types_narrow_a_search_of_subfolders() {
+        use crate::wildcard::Wildcard;
+        let fs = FakeFs::new();
+        let root = PathBuf::from("p");
+        let deep = Path::new("scan old").join("SCAN 2.STL");
+        let deep = deep.display().to_string();
+        fs.insert_dir(
+            &root,
+            vec![dir("scan old"), file("scan.txt"), file("scan.stl")],
+        );
+        fs.insert_dir(
+            root.join("scan old"),
+            vec![file("scan.obj"), file("SCAN 2.STL")],
+        );
+        let (sink, rx) = collect();
+        let svc = SearchService::new(Arc::clone(&fs) as Arc<dyn Fs>, sink);
+        let offered = |text: &str| Query {
+            offered: vec![Wildcard::new("*.stl")],
+            ..Query::parse(text, Clock::default())
+        };
+        let g = svc.start_parsed(root, false, offered("scan"));
+        assert_eq!(
+            sorted(&settle(&rx, g)),
+            ["scan old", deep.as_str(), "scan.stl"]
+        );
+        let listed = fs.read_dir_calls();
+        let g = svc.set_parsed(offered(""));
+        assert!(settle(&rx, g).hits.is_empty());
+        let g = svc.set_parsed(offered("2"));
+        assert_eq!(sorted(&settle(&rx, g)), [deep.as_str()]);
+        assert_eq!(fs.read_dir_calls(), listed, "no rewalk");
+        // Folders only: a pattern no file matches.
+        let g = svc.set_parsed(Query {
+            offered: vec![Wildcard::default()],
+            ..Query::parse("scan", Clock::default())
+        });
+        assert_eq!(sorted(&settle(&rx, g)), ["scan old"]);
     }
 
     /// #1216: what appears below the root after the walk (here and in a subfolder) is found by

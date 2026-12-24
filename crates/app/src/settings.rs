@@ -1027,8 +1027,12 @@ pub(crate) struct Settings {
     /// its preview is open: a line for the pipe of `external_preview`, with `{file}` and `{sid}`
     /// (`external.rs`). Empty: nothing is sent (#145).
     pub(crate) external_preview_switch: String,
-    /// Where the search box searches when Ctrl+F opens it (#513).
+    /// Where the search box searches when it is entered: the folder and everything below it unless
+    /// set otherwise, as in File Explorer (#513).
     pub(crate) search_default: crate::explorer::scope::Scope,
+    /// Always true. A file without it was written while [`Self::search_default`] was this folder
+    /// alone by default (see [`Settings::search_subfolders_once`]).
+    pub(crate) search_default_subfolders: bool,
     /// Ctrl+T searches the whole PC. Needs an index, off by default.
     pub(crate) global_search: bool,
     /// Global search skips build and package cache folders (`node_modules`, Rust `target`, ...).
@@ -1441,7 +1445,8 @@ impl Default for Settings {
             preview_pane: false,
             external_preview: String::new(),
             external_preview_switch: String::new(),
-            search_default: crate::explorer::scope::Scope::default(),
+            search_default: crate::explorer::scope::Scope::Subfolders,
+            search_default_subfolders: true,
             global_search: false,
             search_network: Vec::new(),
             search_network_auto: true,
@@ -2458,6 +2463,7 @@ fn decode(bytes: &[u8]) -> serde_json::Result<Settings> {
     let mut settings: Settings = serde_json::from_slice(bytes)?;
     // Not a migration: every version writes Acrylic this way, for 0.10's sake.
     settings.read_backdrop(bytes);
+    settings.search_subfolders_once(bytes);
     settings.dedupe_net_places();
     let from = usize::try_from(settings.version).unwrap_or(usize::MAX);
     for migrate in MIGRATIONS.iter().skip(from) {
@@ -2622,6 +2628,19 @@ impl Settings {
         };
         if map.get(BACKDROP_KEY).and_then(serde_json::Value::as_str) == Some(BACKDROP_ACRYLIC) {
             self.material = Material::Acrylic;
+        }
+    }
+
+    /// The search box starts on the subfolders by default, and a file written while it started on
+    /// this folder alone, by choice or not, starts there once. A key of its own rather than a
+    /// migration: the versions counted there are upstream's.
+    fn search_subfolders_once(&mut self, bytes: &[u8]) {
+        use crate::explorer::scope::Scope;
+        const SINCE: &str = "\"search_default_subfolders\"";
+        if self.search_default == Scope::Here
+            && !bytes.windows(SINCE.len()).any(|w| w == SINCE.as_bytes())
+        {
+            self.search_default = Scope::Subfolders;
         }
     }
 
@@ -4759,7 +4778,7 @@ mod tests {
             last_tab: LastTabAction::Home,
             hidden_sections: vec![SidebarSection::Shelf],
             collapsed_sections: vec![SidebarSection::ThisPc],
-            search_default: crate::explorer::scope::Scope::Subfolders,
+            search_default: crate::explorer::scope::Scope::Computer,
             status_chip: false,
             start_location: StartLocation::LastSession,
             sort_by: SortBy::Modified,
@@ -4790,7 +4809,7 @@ mod tests {
         let v0_10 = Settings {
             material: Material::MicaAlt,
             hidden_sections: vec![SidebarSection::Network],
-            search_default: crate::explorer::scope::Scope::default(),
+            search_default: crate::explorer::scope::Scope::Subfolders,
             status_chip: true,
             taskbar_pins_id: None,
             ..v0_11.clone()
@@ -4916,6 +4935,35 @@ mod tests {
             serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
         assert_eq!(saved["network_thumbnails"], false);
         assert!(saved["version"].as_u64().unwrap() >= 4);
+    }
+
+    /// A file written while the search box started on this folder alone starts on the subfolders
+    /// once; "This folder" chosen after that stays, and so does "This PC" chosen before.
+    #[test]
+    fn the_search_box_starts_on_subfolders_once() {
+        use crate::explorer::scope::Scope;
+        let read =
+            |json: &str| parse_settings(json.as_bytes(), Path::new("settings.json")).unwrap();
+        assert_eq!(Settings::default().search_default, Scope::Subfolders);
+        for old in [
+            r#"{"version": 4, "search_default": "here"}"#,
+            r#"{"version": 4}"#,
+            r#"{"search_default": "here"}"#,
+        ] {
+            assert_eq!(read(old).search_default, Scope::Subfolders, "{old}");
+        }
+        assert_eq!(
+            read(r#"{"version": 4, "search_default": "computer"}"#).search_default,
+            Scope::Computer
+        );
+
+        let tmp_dir = tempfile::tempdir().unwrap();
+        let path = tmp_dir.path().join("settings.json");
+        std::fs::write(&path, br#"{"version": 4, "search_default": "here"}"#).unwrap();
+        let mut settings = load(&path).unwrap();
+        settings.search_default = Scope::Here;
+        save(&path, &settings).unwrap();
+        assert_eq!(load(&path).unwrap().search_default, Scope::Here);
     }
 
     /// Names saved under the path keys of version 1 (a drive root as `z:`, a `\\?\` path, letter

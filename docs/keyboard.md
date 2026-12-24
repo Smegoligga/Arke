@@ -246,7 +246,7 @@ opens the path in the same tab, and Esc goes back to Home.
 
 | Keys | Action |
 | --- | --- |
-| Ctrl+F | Filter or search this folder |
+| Ctrl+F | Search this folder and its subfolders (or where Settings › Search says); again in the box, only this folder |
 | Ctrl+Shift+F | Search this folder and its subfolders |
 | Ctrl+K | Search this PC |
 | (none by default) | Bring Arke forward from any program, with the cursor in Search this PC: set it in Settings › Keyboard shortcuts (needs Ctrl, Alt or Win in the key) |

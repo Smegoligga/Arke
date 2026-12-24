@@ -56,6 +56,9 @@ pub(crate) fn unregister_machine() -> std::io::Result<()> {
     Ok(())
 }
 
+/// Exit code of the elevated run when the system refused the change.
+pub(crate) const ACCESS_DENIED: u8 = 5;
+
 /// Launches elevated helper to toggle machine-wide (`HKLM`) registration: no-op off Windows.
 #[expect(clippy::unnecessary_wraps, reason = "the same signature as Windows'")]
 pub(crate) fn launch_elevated_machine_toggle(_enable: bool) -> std::io::Result<()> {

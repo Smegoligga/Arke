@@ -1097,11 +1097,11 @@ fn drawn_in(
 fn icon_buttons_have_room_for_their_labels(cx: &mut TestAppContext) {
     use crate::theme;
     const BUTTONS: [(&str, &str); 5] = [
-        ("menu-action-NewFolderIn", "menu.new_folder"),
         ("menu-action-Cut", "menu.cut"),
         ("menu-action-Copy", "menu.copy"),
         ("menu-action-Rename", "menu.rename"),
         ("menu-action-Delete", "menu.delete"),
+        ("menu-action-NewFolderIn", "menu.new_folder"),
     ];
     let fs = FakeFs::new();
     fs.insert_dir(r"C:\m", vec![dir("docs"), file("a.txt", 1)]);
@@ -1154,7 +1154,7 @@ fn icon_buttons_have_room_for_their_labels(cx: &mut TestAppContext) {
     right_click(&view, cx, Some(1));
     let (popup, _) = level_popup(&view, cx, 0).expect("the menu has a window");
     let mut popup_cx = VisualTestContext::from_window(popup, &cx.cx);
-    let widths: Vec<gpui::Pixels> = BUTTONS[1..]
+    let widths: Vec<gpui::Pixels> = BUTTONS[..4]
         .iter()
         .map(|(selector, _)| drawn_in(&mut popup_cx, selector).expect("drawn").size.width)
         .collect();

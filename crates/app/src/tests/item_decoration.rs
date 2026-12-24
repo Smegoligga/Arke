@@ -579,6 +579,7 @@ fn the_words_searched_for_are_marked_in_every_view(cx: &mut TestAppContext) {
         ("reporting.docx", "report"),
         ("reports", "report"),
     ]);
+    super::search::filter_this_folder(cx);
     cx.dispatch_action(FocusFilter);
     cx.simulate_input("report");
     for mode in [
@@ -621,6 +622,7 @@ fn only_what_is_shown_of_the_words_is_marked(cx: &mut TestAppContext) {
     let (view, cx) = setup(cx, fs, Arc::new(FakeShell::default()), r"C:\shown");
     wait_until(cx, &view, "load", loaded(r"C:\shown"));
     change_settings(cx, |s| s.show_extensions = false);
+    super::search::filter_this_folder(cx);
     for (query, want) in [
         ("report.txt", pairs(&[("annual report.txt", "report")])),
         ("docx", Vec::new()),

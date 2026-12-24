@@ -435,11 +435,11 @@ fn tab_passes_the_search_panel_and_crosses_the_pane_row(cx: &mut TestAppContext)
     assert_eq!(stop(cx), "search");
     assert_eq!(
         panel(cx),
-        (true, Some(on(PanelItem::Scope(Scope::Here))), None)
+        (true, Some(on(PanelItem::Scope(Scope::Subfolders))), None)
     );
     // Every control of the panel is reached with the arrows, not with more Tabs.
     cx.simulate_keystrokes("down");
-    assert_eq!(panel(cx).1, Some(on(PanelItem::Filter(Facet::Type))));
+    assert_eq!(panel(cx).1, Some(on(PanelItem::Filter(Facet::Size))));
     cx.simulate_keystrokes("down");
     assert_eq!(panel(cx).1, Some(on(PanelItem::Contents)));
     cx.simulate_keystrokes("tab");

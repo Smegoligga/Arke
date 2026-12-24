@@ -158,7 +158,10 @@ impl Explorer {
             if self.search.root.is_some() {
                 self.search
                     .service
-                    .set_query("", crate::platform::sys::clock());
+                    .set_parsed(arke_core::index_query::Query {
+                        offered: self.picker_filter.patterns(),
+                        ..Default::default()
+                    });
             }
             cx.notify();
             return;

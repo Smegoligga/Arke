@@ -4,13 +4,13 @@
 // Registration of `arke_dialog.dll` under HKCU\Software\Classes\CLSID.
 #[cfg(not(windows))]
 pub(crate) use super::port::dialog::{
-    describe_registration, dialog_log_path, dll_available, is_machine_enabled,
+    ACCESS_DENIED, describe_registration, dialog_log_path, dll_available, is_machine_enabled,
     launch_elevated_machine_toggle, register_machine, restore_default, startup_check, sync,
     unregister_machine, windows_apps_path,
 };
 #[cfg(windows)]
 pub(crate) use super::windows::dialog_machine::{
-    is_machine_enabled, launch_elevated_toggle as launch_elevated_machine_toggle,
+    ACCESS_DENIED, is_machine_enabled, launch_elevated_toggle as launch_elevated_machine_toggle,
     unregister_machine,
 };
 #[cfg(windows)]

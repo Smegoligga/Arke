@@ -360,15 +360,22 @@ fn run_dialog_cli(args: &Args) -> Option<std::process::ExitCode> {
         if !allowed {
             return Some(std::process::ExitCode::FAILURE);
         }
-        let ok = if args.register_dialogs_machine {
-            platform::dialog::register_machine().is_ok()
+        let result = if args.register_dialogs_machine {
+            platform::dialog::register_machine()
         } else {
-            platform::dialog::unregister_machine().is_ok()
+            platform::dialog::unregister_machine()
         };
-        return Some(if ok {
-            std::process::ExitCode::SUCCESS
-        } else {
-            std::process::ExitCode::FAILURE
+        // The exit code is all the Arke that asked for this hears: refused by Windows is told
+        // apart (`launch_elevated_toggle`).
+        return Some(match result {
+            Ok(()) => std::process::ExitCode::SUCCESS,
+            Err(err)
+                if err.kind() == std::io::ErrorKind::PermissionDenied
+                    || err.to_string().ends_with("error 5") =>
+            {
+                std::process::ExitCode::from(platform::dialog::ACCESS_DENIED)
+            }
+            Err(_) => std::process::ExitCode::FAILURE,
         });
     }
     None
