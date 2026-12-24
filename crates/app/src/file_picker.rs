@@ -898,6 +898,22 @@ pub(crate) fn save_ext(spec: &str, default_ext: &str) -> Option<String> {
     first_ext(spec).or_else(|| (!default_ext.is_empty()).then(|| default_ext.to_owned()))
 }
 
+/// Whether a name typed for saving still needs [`save_ext`], decided like Windows' own dialog: it
+/// has no extension, or one that is no file type (`lower.stl_edited`, `v1.2`). `types` holds the
+/// patterns of every filter the app offers, `chosen` the ones in use; with "All files" chosen an
+/// extension stays as typed.
+fn lacks_type(name: &Path, chosen: &str, types: &str, registered: &dyn Fn(&str) -> bool) -> bool {
+    let Some(ext) = name.extension().and_then(|e| e.to_str()) else {
+        return name.extension().is_none();
+    };
+    first_ext(chosen).is_some()
+        && !types
+            .split(';')
+            .filter_map(|p| p.trim().strip_prefix("*."))
+            .any(|e| e.eq_ignore_ascii_case(ext))
+        && !registered(ext)
+}
+
 /// Rewrites `name` when the user switches Save file-type filter from `old_spec` to `new_spec`
 /// (e.g. `photo.png` -> `photo.jpg`).
 pub(crate) fn renamed_for_type(name: &str, old_spec: &str, new_spec: &str) -> Option<String> {
@@ -1101,6 +1117,8 @@ struct AcceptQuery {
     file_must_exist: bool,
     overwrite_prompt: bool,
     spec: String,
+    /// Patterns of every filter offered, joined like one filter's.
+    types: String,
     default_ext: String,
     dir: Option<PathBuf>,
     trimmed: String,
@@ -1130,6 +1148,7 @@ enum AcceptOutcome {
 fn resolve_accept_query(
     q: &AcceptQuery,
     shortcut: &dyn Fn(&Path) -> Option<(PathBuf, bool)>,
+    registered: &dyn Fn(&str) -> bool,
 ) -> AcceptOutcome {
     let local_dir = q.dir.as_deref().filter(|p| !arke_core::site::off_disk(p));
     if q.mode != Mode::Folder
@@ -1142,7 +1161,7 @@ fn resolve_accept_query(
     match q.mode {
         Mode::Folder => resolve_accept_folder(q, local_dir),
         Mode::Open => resolve_accept_open(q, local_dir),
-        Mode::Save => resolve_accept_save(q, local_dir),
+        Mode::Save => resolve_accept_save(q, local_dir, registered),
     }
 }
 
@@ -1222,7 +1241,11 @@ fn resolve_accept_open(q: &AcceptQuery, local_dir: Option<&Path>) -> AcceptOutco
     }
 }
 
-fn resolve_accept_save(q: &AcceptQuery, local_dir: Option<&Path>) -> AcceptOutcome {
+fn resolve_accept_save(
+    q: &AcceptQuery,
+    local_dir: Option<&Path>,
+    registered: &dyn Fn(&str) -> bool,
+) -> AcceptOutcome {
     if q.trimmed.is_empty() {
         return AcceptOutcome::Noop;
     }
@@ -1237,10 +1260,11 @@ fn resolve_accept_save(q: &AcceptQuery, local_dir: Option<&Path>) -> AcceptOutco
     if !valid_save_target(&target) {
         return AcceptOutcome::Error(AcceptError::InvalidName);
     }
-    if target.extension().is_none()
+    if lacks_type(&target, &q.spec, &q.types, registered)
         && let Some(ext) = save_ext(&q.spec, &q.default_ext)
     {
-        target.set_extension(ext);
+        // Added after what was typed: `set_extension` would cut `.stl_edited` off.
+        target.as_mut_os_string().push(format!(".{ext}"));
     }
     if q.overwrite_prompt && target.exists() {
         return AcceptOutcome::AskOverwrite(target);
@@ -1268,6 +1292,13 @@ pub(crate) fn accept(ws: &mut Workspace, window: &mut Window, cx: &mut Context<W
         file_must_exist: session.req.file_must_exist,
         overwrite_prompt: session.req.overwrite_prompt,
         spec: session.patterns(),
+        types: session
+            .req
+            .filters
+            .iter()
+            .map(|f| f.spec.as_str())
+            .collect::<Vec<_>>()
+            .join(";"),
         default_ext: session.req.default_ext.clone(),
         dir: view.display_path().map(Path::to_path_buf),
         trimmed: session
@@ -1281,7 +1312,9 @@ pub(crate) fn accept(ws: &mut Workspace, window: &mut Window, cx: &mut Context<W
     let shell = Arc::clone(&view.services.shell);
     let (tx, rx) = flume::bounded(1);
     spawn_thread("picker-accept", move || {
-        let outcome = resolve_accept_query(&query, &|p| shell.shortcut_target(p));
+        let outcome = resolve_accept_query(&query, &|p| shell.shortcut_target(p), &|ext| {
+            platform::sys::registered_type_name(ext).is_some()
+        });
         let _ = tx.send(outcome);
     });
     cx.spawn_in(window, async move |ws, cx| {
@@ -2428,6 +2461,53 @@ mod tests {
         assert_eq!(renamed_for_type("photo.png", "*.png", "*.*"), None);
     }
 
+    /// Meshmixer refused to write `lower.stl_edited`: it goes by the type at the end of the name.
+    #[test]
+    fn saving_adds_the_type_after_an_ending_that_is_none() {
+        let tmp = tempfile::tempdir().unwrap();
+        let saved = |name: &str, spec: &str| {
+            let query = AcceptQuery {
+                mode: Mode::Save,
+                multi: false,
+                takes_folders: false,
+                file_must_exist: false,
+                overwrite_prompt: true,
+                spec: spec.into(),
+                types: "*.obj;*.stl;*.ply;*.*".into(),
+                default_ext: "obj".into(),
+                dir: Some(tmp.path().to_path_buf()),
+                trimmed: name.into(),
+                sel: Vec::new(),
+            };
+            match resolve_accept_query(&query, &|_| None, &|ext| ext == "pdf") {
+                AcceptOutcome::Finish { paths, .. } => {
+                    paths[0].file_name().unwrap().to_str().unwrap().to_owned()
+                }
+                other => panic!("{other:?}"),
+            }
+        };
+        assert_eq!(saved("lower.stl_edited", "*.stl"), "lower.stl_edited.stl");
+        assert_eq!(saved("scan v1.2", "*.stl"), "scan v1.2.stl");
+        assert_eq!(saved("lower", "*.stl"), "lower.stl");
+        assert_eq!(saved("lower.STL", "*.stl"), "lower.STL");
+        assert_eq!(
+            saved("lower.ply", "*.stl"),
+            "lower.ply",
+            "another type offered"
+        );
+        assert_eq!(
+            saved("lower.pdf", "*.stl"),
+            "lower.pdf",
+            "a type Windows knows"
+        );
+        assert_eq!(
+            saved("lower.zig", "*.*"),
+            "lower.zig",
+            "all files: as typed"
+        );
+        assert_eq!(saved("lower", "*.*"), "lower.obj");
+    }
+
     #[test]
     fn save_target_validation_rejects_illegal_names() {
         let docs = Path::new("Docs");
@@ -2456,6 +2536,7 @@ mod tests {
         std::fs::write(&existing, b"data").unwrap();
         std::fs::create_dir_all(&sub).unwrap();
         let no_link = |_: &Path| None;
+        let no_type = |_: &str| false;
 
         // Remote folder with relative filename -> rejected cleanly without hitting Win32.
         let remote_save = AcceptQuery {
@@ -2465,13 +2546,14 @@ mod tests {
             file_must_exist: false,
             overwrite_prompt: true,
             spec: "*.psd".into(),
+            types: "*.psd".into(),
             default_ext: "psd".into(),
             dir: Some(PathBuf::from("sftp://user@host/home")),
             trimmed: "out.psd".into(),
             sel: Vec::new(),
         };
         assert_eq!(
-            resolve_accept_query(&remote_save, &no_link),
+            resolve_accept_query(&remote_save, &no_link, &no_type),
             AcceptOutcome::Error(AcceptError::ChooseFolderFirst)
         );
 
@@ -2482,7 +2564,7 @@ mod tests {
             ..remote_save
         };
         assert_eq!(
-            resolve_accept_query(&save_over, &no_link),
+            resolve_accept_query(&save_over, &no_link, &no_type),
             AcceptOutcome::AskOverwrite(existing.clone())
         );
 
@@ -2492,7 +2574,7 @@ mod tests {
             ..save_over
         };
         assert_eq!(
-            resolve_accept_query(&save_dir, &no_link),
+            resolve_accept_query(&save_dir, &no_link, &no_type),
             AcceptOutcome::Navigate(sub)
         );
 
@@ -2504,13 +2586,14 @@ mod tests {
             file_must_exist: true,
             overwrite_prompt: false,
             spec: "*.*".into(),
+            types: "*.*".into(),
             default_ext: String::new(),
             dir: Some(tmp.path().to_path_buf()),
             trimmed: "nope.txt".into(),
             sel: Vec::new(),
         };
         assert_eq!(
-            resolve_accept_query(&open_missing, &no_link),
+            resolve_accept_query(&open_missing, &no_link, &no_type),
             AcceptOutcome::Error(AcceptError::FileNotFound)
         );
 
@@ -2520,7 +2603,7 @@ mod tests {
             ..open_missing
         };
         assert_eq!(
-            resolve_accept_query(&open_ok, &no_link),
+            resolve_accept_query(&open_ok, &no_link, &no_type),
             AcceptOutcome::Finish {
                 paths: vec![existing],
                 is_folder: false,
