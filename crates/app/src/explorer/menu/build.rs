@@ -1443,7 +1443,7 @@ pub(super) const fn button_entry(command: MenuCommand) -> Option<&'static str> {
 
 /// `entries` with the icon row's buttons that `plan` makes rows (#1431) taken out of it as rows of
 /// their own, which [`crate::menu_layout::arrange`] then puts in their places; the buttons left
-/// in the icon row in the layout's order, the ones it doesn't place (a folder's New folder) first.
+/// in the icon row in the layout's order, the ones it doesn't place (a folder's New folder) last.
 /// An icon row with no button left goes.
 pub(super) fn buttons_as_rows(
     entries: Vec<MenuEntry>,
@@ -1473,7 +1473,7 @@ pub(super) fn buttons_as_rows(
         let place = |item: &MenuItem| {
             button_entry(item.command)
                 .and_then(|key| plan.icons().iter().position(|k| *k == key))
-                .map_or(0, |at| at + 1)
+                .unwrap_or(usize::MAX)
         };
         kept.sort_by_key(place);
         if !kept.is_empty() {
