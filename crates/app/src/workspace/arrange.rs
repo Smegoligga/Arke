@@ -17,7 +17,7 @@ use gpui::{App, Context, SharedString, Window};
 use rust_i18n::t;
 
 use super::Workspace;
-use super::sidebar::{SidebarAction, SidebarRow};
+use super::sidebar::{SidebarAction, SidebarPart, SidebarRow};
 use crate::key_reorder::KeyMove;
 use crate::layout::{self, Area, EditLayout, Item, Region};
 use crate::settings::{NavPlace, SettingsStore};
@@ -38,6 +38,8 @@ pub(super) enum LayoutAction {
     /// A row of the sidebar's "Show hidden items" for a place taken off it on its own (a drive,
     /// a folder of This PC, #670): puts it back.
     ShowPlace(std::path::PathBuf),
+    /// Takes Tags, Collections or the tools off the sidebar, or puts them back (`true`).
+    ShowPart(SidebarPart, bool),
     /// "Show hidden items ›": a submenu of the area's hidden items.
     Hidden(Area),
     /// "Add back default folders ›" in the Favorites heading's menu (#1081): a submenu of the
@@ -56,26 +58,30 @@ impl LayoutAction {
     pub(super) const fn glyph(&self) -> Option<crate::assets::Icon> {
         use crate::assets::Icon;
         Some(match self {
-            Self::Hide(_) => Icon::EyeOff,
+            Self::Hide(_) | Self::ShowPart(_, false) => Icon::EyeOff,
             Self::Reset(_) => Icon::Undo,
             Self::NavTo(_, NavPlace::SidebarTop) => Icon::Sidebar,
             Self::NavTo(..) => Icon::ArrowRight,
             Self::Edit => Icon::Rename,
             Self::DefaultFolders => Icon::Plus,
-            Self::Move { .. } | Self::Show(_) | Self::ShowPlace(_) | Self::Hidden(_) => {
-                return None;
-            }
+            Self::Move { .. }
+            | Self::Show(_)
+            | Self::ShowPlace(_)
+            | Self::ShowPart(_, true)
+            | Self::Hidden(_) => return None,
         })
     }
 
     /// Which group of the menu it is in: a line parts the groups (`sidebar/menu.rs`).
     pub(super) const fn group(&self) -> u8 {
         match self {
-            Self::Move { .. } | Self::Hide(_) | Self::DefaultFolders => 0,
+            Self::Move { .. } | Self::Hide(_) | Self::ShowPart(_, false) | Self::DefaultFolders => {
+                0
+            }
             Self::NavTo(..) => 1,
             Self::Hidden(_) | Self::Reset(_) => 2,
             Self::Edit => 3,
-            Self::Show(_) | Self::ShowPlace(_) => 4,
+            Self::Show(_) | Self::ShowPlace(_) | Self::ShowPart(_, true) => 4,
         }
     }
 
@@ -157,9 +163,11 @@ pub(super) fn area_rows(area: Area, cx: &App) -> Vec<SidebarRow> {
     };
     let s = &store.read(cx).settings;
     let mut rows = Vec::new();
-    // The sidebar's list has the places taken off one by one too (#670).
-    let places = area == Area::Sidebar && !s.hidden_places.is_empty();
-    if places || !layout::hidden_items(area, s).is_empty() {
+    // The sidebar's list has the places taken off one by one too (#670), and Tags, Collections
+    // and the tools.
+    let others = area == Area::Sidebar
+        && (!s.hidden_places.is_empty() || SidebarPart::ALL.iter().any(|part| !part.shown(s)));
+    if others || !layout::hidden_items(area, s).is_empty() {
         rows.push(row(t!("layout.show_hidden"), LayoutAction::Hidden(area)));
     }
     if !layout::is_builtin(area, s) {
@@ -289,6 +297,17 @@ impl Workspace {
                 SettingsStore::global(cx).update(cx, |s, cx| {
                     s.update(|st| st.set_place_hidden(&path, false), cx);
                 });
+            }
+            LayoutAction::ShowPart(part, shown) => {
+                SettingsStore::global(cx).update(cx, |s, cx| {
+                    s.update(|st| part.set_shown(st, shown), cx);
+                });
+                let text = if shown {
+                    t!("layout.shown_done", name = part.name())
+                } else {
+                    t!("layout.hidden_done", name = part.name())
+                };
+                self.tell(Item::Home, text.into_owned(), cx);
             }
             LayoutAction::Reset(area) => self.reset_area(area, cx),
             LayoutAction::NavTo(item, place) => {

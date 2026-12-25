@@ -102,7 +102,7 @@ settings! {
         search_network_auto search_network_excluded
         search_skipped_drives search_excluded net_places net_places_removed remote_places
         insecure_http dav_redirects place_names favorite_names favorite_files hidden_places sidebar_collapsed
-        sidebar_peek sidebar_follow
+        sidebar_peek sidebar_follow sidebar_tags sidebar_collections sidebar_tools
         layout_tip_seen font background_image background_opacity ui_scale sidebar_width
         sidebar_split show_hidden show_extensions show_thumbnails hide_grid_names row_stripes row_gap paste_text_as_file
         network_thumbnails

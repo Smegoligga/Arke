@@ -57,6 +57,7 @@ mod tabs;
 mod tiles;
 mod tree;
 
+pub(super) use catalog::SidebarPart;
 pub(super) use favorites::home_favorites;
 pub(super) use layout::{SectionRuns, TABS_GIVE_WAY, scrolling};
 pub(super) use menu::{MenuFor, SidebarMenu, file_menu};

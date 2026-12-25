@@ -149,6 +149,41 @@ pub(super) fn sidebar_follow(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> An
     )
 }
 
+/// The Tags section of the sidebar; its heading's menu hides it too, as for the two below.
+pub(super) fn sidebar_tags(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
+    card(
+        Icon::Accent,
+        t!("fork.side_tags"),
+        Some(t!("fork.side_tags_desc")),
+        switch("sidebar-tags", p.s.sidebar_tags, |st| {
+            st.sidebar_tags = !st.sidebar_tags;
+        }),
+    )
+}
+
+pub(super) fn sidebar_collections(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
+    card(
+        Icon::Shelf,
+        t!("fork.side_collections"),
+        Some(t!("fork.side_collections_desc")),
+        switch("sidebar-collections", p.s.sidebar_collections, |st| {
+            st.sidebar_collections = !st.sidebar_collections;
+        }),
+    )
+}
+
+/// The row with Duplicate files and Disk usage.
+pub(super) fn sidebar_tools(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
+    card(
+        Icon::Copy,
+        t!("fork.side_tools"),
+        Some(t!("fork.side_tools_desc")),
+        switch("sidebar-tools", p.s.sidebar_tools, |st| {
+            st.sidebar_tools = !st.sidebar_tools;
+        }),
+    )
+}
+
 /// Home itself, on or off: the same as hiding it from the sidebar's menu. Under it on the card, a
 /// switch for each part it shows (#1551). The recent files (#710 #1021) are one of them; Windows'
 /// own "show recently used files" still turns that list off for every program.

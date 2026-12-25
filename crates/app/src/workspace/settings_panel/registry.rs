@@ -1101,7 +1101,31 @@ pub(super) static ROWS: &[Row] = &[
     )
     .words(&["this pc", "tree"])
     .holds(on_off!(sidebar_follow)),
-    // The sections shown and their order are arranged in the sidebar itself (`layout.rs`,
+    Row::new(
+        (P::SidebarHome, G::Sidebar, 25),
+        "sidebar-tags",
+        "fork.side_tags",
+        tabs_sidebar::sidebar_tags,
+    )
+    .words(&["hide", "sections", "labels"])
+    .holds(on_off!(sidebar_tags)),
+    Row::new(
+        (P::SidebarHome, G::Sidebar, 30),
+        "sidebar-collections",
+        "fork.side_collections",
+        tabs_sidebar::sidebar_collections,
+    )
+    .words(&["hide", "sections", "smart folders"])
+    .holds(on_off!(sidebar_collections)),
+    Row::new(
+        (P::SidebarHome, G::Sidebar, 35),
+        "sidebar-tools",
+        "fork.side_tools",
+        tabs_sidebar::sidebar_tools,
+    )
+    .words(&["hide", "sections", "tools", "duplicate finder", "treemap"])
+    .holds(on_off!(sidebar_tools)),
+    // The other sections shown and their order are arranged in the sidebar itself (`layout.rs`,
     // R-10): hidden ones come back from its menus, and "Reset all" keeps them as the user's own.
     Row::new(
         (P::SidebarHome, G::Sidebar, 40),

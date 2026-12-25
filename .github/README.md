@@ -44,7 +44,7 @@ Windows builds are on the [releases page](https://github.com/Smegoligga/Arke/rel
 | **Design / Media Inspector** | Basic preview metadata | Dominant color palette extraction + PSD layer/dimensions/color-mode & EXIF info |
 | **Duplicate Finder** | Not included | Multi-threaded 3-stage BLAKE3 scanner with NTFS hardlink & cloud-placeholder safety |
 | **Offline Drives** | Online drives only | Compressed offline drive snapshots with instant offline browse & search |
-| **Sidebar & Chrome** | Separate Edit Layout & Settings buttons | Unified Arke logo menu (`Edit layout…` + `Settings`) and collapsible catalog sections |
+| **Sidebar & Chrome** | Separate Edit Layout & Settings buttons | Unified Arke logo menu (`Edit layout…` + `Settings`) and catalog sections that collapse or can be hidden |
 | **Search Box** | Behind a magnifier in the path box while tabs are in the title bar | A box of its own beside a path that leaves room, there and in Open / Save windows |
 | **Replacing an Install** | Installer only, for the same install mode | A downloaded `arke.exe` offers to take the installed one's place; the installer also replaces the other install mode's; broken taskbar pins are repaired |
 | **File List** | A few pixels between rows; pasted text becomes a file | Rows touch, as in File Explorer, and pasted text is left alone; both can be switched in Settings |
@@ -105,7 +105,7 @@ Repository này là bản fork cá nhân từ [**Koimsurai/Arke**](https://githu
 | **Inspector thiết kế & ảnh** | Thông tin cơ bản | Trích xuất bảng màu chủ đạo + thông số `.psd` (layer, hệ màu, kích thước) & EXIF |
 | **Tìm file trùng lặp** | Chưa có | Quét BLAKE3 3 giai đoạn đa luồng, tự bỏ qua hardlink NTFS & file cloud chưa tải |
 | **Ổ đĩa ngoại tuyến (Offline)** | Chỉ duyệt ổ đang kết nối | Lưu ảnh chụp nén (snapshot) ổ USB/ổ ngoài/NAS để duyệt và tìm kiếm khi rút ổ |
-| **Giao diện & Sidebar** | Nút Edit Layout & Settings tách rời | Gom gọn vào menu logo Arke (`Edit layout…` + `Settings`), thanh sidebar thu gọn mượt mà |
+| **Giao diện & Sidebar** | Nút Edit Layout & Settings tách rời | Gom gọn vào menu logo Arke (`Edit layout…` + `Settings`), thanh sidebar thu gọn mượt mà, ẩn được Tags, Collections và hàng công cụ |
 | **Ô tìm kiếm** | Ẩn sau kính lúp trong ô đường dẫn khi thẻ nằm trên thanh tiêu đề | Ô riêng bên cạnh đường dẫn khi còn chỗ, cả trong cửa sổ Open / Save |
 | **Thay bản đã cài** | Chỉ bằng bộ cài, cùng kiểu cài đặt | `arke.exe` tải về đề nghị thay bản đã cài; bộ cài thay cả bản cài kiểu khác; tự sửa ghim taskbar bị hỏng |
 | **Danh sách tệp** | Có khoảng hở giữa các hàng; văn bản dán thành tệp | Các hàng nằm sát nhau như File Explorer, văn bản dán được bỏ qua; đổi lại được trong Cài đặt |

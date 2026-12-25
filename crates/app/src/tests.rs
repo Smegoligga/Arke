@@ -112,6 +112,7 @@ mod settings_search;
 mod shortcut_drop;
 mod side_menus;
 mod sidebar_keys;
+mod sidebar_parts;
 mod sidebar_sections;
 mod sidebar_tree;
 mod similar_results;

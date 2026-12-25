@@ -17,7 +17,7 @@ use std::rc::Rc;
 use gpui::{AnyElement, Bounds, Context, Entity, Pixels, Window};
 
 use super::menu::{line_before, list_command, menu_access, menu_checked, menu_glyph, menu_place};
-use super::{SidebarAction, SidebarRow, row};
+use super::{SidebarAction, SidebarPart, SidebarRow, row};
 use crate::explorer::{Explorer, MenuCommand, PlaceMenu, SideMenu, SideRow};
 use crate::settings::SettingsStore;
 use crate::workspace::Workspace;
@@ -373,6 +373,11 @@ impl Workspace {
                         );
                         let show = LayoutAction::ShowPlace(path.clone());
                         named(name, SidebarAction::Layout(show))
+                    }));
+                    let parts = SidebarPart::ALL.into_iter().filter(|p| !p.shown(settings));
+                    rows.extend(parts.map(|part| {
+                        let show = LayoutAction::ShowPart(part, true);
+                        row(part.name(), SidebarAction::Layout(show))
                     }));
                 }
                 rows

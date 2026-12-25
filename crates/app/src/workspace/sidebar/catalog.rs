@@ -7,23 +7,67 @@
 //! `h_row_side` / 16 px-icon rows below. Supports drag-and-drop directly onto tags and manual
 //! collections.
 
+use std::borrow::Cow;
+
 use arke_catalog::store::{CollectionId, CollectionKind, TagId};
 use gpui::{
-    AnyElement, ClickEvent, Context, ElementId, InteractiveElement as _, MouseButton, SharedString,
-    div, prelude::*, svg,
+    AnyElement, App, ClickEvent, Context, Div, ElementId, InteractiveElement as _, MouseButton,
+    MouseDownEvent, SharedString, Stateful, Window, div, prelude::*, svg,
 };
 use rust_i18n::t;
 
-use super::Sidebar;
 use super::sections::{section_label, section_rule};
+use super::{Sidebar, SidebarAction, SidebarEvent, row};
 use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
 use crate::catalog_store::CatalogStore;
 use crate::components::{IconButton, IconButtonSize};
 use crate::explorer::drop_policy::Target as DropTarget;
 use crate::explorer::{Added, DropPlace, TakesDrops as _};
+use crate::settings::{Settings, SettingsStore};
 use crate::theme;
+use crate::workspace::arrange::LayoutAction;
 use crate::workspace::{TooltipBelowExt as _, Workspace};
+
+/// A part drawn here that can be hidden, from its own menu or in Settings › Sidebar and Home.
+/// Only the sidebar changes: the menus, the search and the pages work the same without it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::workspace) enum SidebarPart {
+    Tags,
+    Collections,
+    /// The row with Duplicate files and Disk usage.
+    Tools,
+}
+
+impl SidebarPart {
+    /// In the order drawn.
+    pub(in crate::workspace) const ALL: [Self; 3] = [Self::Tags, Self::Collections, Self::Tools];
+
+    pub(in crate::workspace) const fn shown(self, s: &Settings) -> bool {
+        match self {
+            Self::Tags => s.sidebar_tags,
+            Self::Collections => s.sidebar_collections,
+            Self::Tools => s.sidebar_tools,
+        }
+    }
+
+    pub(in crate::workspace) const fn set_shown(self, s: &mut Settings, shown: bool) {
+        match self {
+            Self::Tags => s.sidebar_tags = shown,
+            Self::Collections => s.sidebar_collections = shown,
+            Self::Tools => s.sidebar_tools = shown,
+        }
+    }
+
+    /// What the menus call it.
+    pub(in crate::workspace) fn name(self) -> Cow<'static, str> {
+        match self {
+            Self::Tags => t!("catalog.tags"),
+            Self::Collections => t!("catalog.collections"),
+            Self::Tools => t!("fork.side_tools_name"),
+        }
+    }
+}
 
 /// Collapse state for the sidebar's catalog sections.
 #[derive(Default)]
@@ -35,19 +79,50 @@ pub(super) struct CatalogSidebarState {
 
 impl Sidebar {
     /// Renders the collapsible Tags, Collections, Offline Drives, and Duplicate Finder sections
-    /// below the standard sidebar sections (omitted in Open/Save picker windows).
+    /// below the standard sidebar sections (omitted in Open/Save picker windows), without the
+    /// parts the user hid ([`SidebarPart`]).
     pub(super) fn render_catalog_sections(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let Some(store) = CatalogStore::try_global(cx) else {
             return Vec::new();
         };
+        let [tags, collections, tools] = {
+            let settings = &SettingsStore::global(cx).read(cx).settings;
+            SidebarPart::ALL.map(|part| part.shown(settings))
+        };
         let mut out: Vec<AnyElement> = Vec::new();
-        self.push_tags_section(&mut out, &store, cx);
-        self.push_collections_section(&mut out, &store, cx);
+        if tags {
+            self.push_tags_section(&mut out, &store, cx);
+        }
+        if collections {
+            self.push_collections_section(&mut out, &store, cx);
+        }
         if !store.read(cx).offline_volumes().is_empty() {
             self.push_offline_section(&mut out, &store, cx);
         }
-        Self::push_tools_row(&mut out, cx);
+        if tools {
+            Self::push_tools_row(&mut out, cx);
+        }
         out
+    }
+
+    /// A right click on `part`: Hide, then the menu of the sidebar's empty space, as the other
+    /// sections' headings have.
+    fn part_menu(
+        part: SidebarPart,
+        cx: &Context<Self>,
+    ) -> impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static {
+        cx.listener(move |_, e: &MouseDownEvent, _, cx| {
+            cx.stop_propagation();
+            let mut items = vec![row(
+                t!("layout.hide_item", name = part.name()),
+                SidebarAction::Layout(LayoutAction::ShowPart(part, false)),
+            )];
+            items.extend(Workspace::sidebar_space_menu(cx));
+            cx.emit(SidebarEvent::OpenMenu {
+                position: e.position,
+                items,
+            });
+        })
     }
 
     fn push_tags_section(
@@ -73,18 +148,22 @@ impl Sidebar {
         .tooltip_below(t!("catalog.new_tag"))
         .into_any_element();
 
-        out.push(self.catalog_section_header(
-            "catalog-tags-header",
-            Icon::Accent,
-            t!("catalog.tags").into_owned(),
-            self.catalog_ui.tags_collapsed,
-            vec![new_tag_btn],
-            |this, cx| {
-                this.catalog_ui.tags_collapsed = !this.catalog_ui.tags_collapsed;
-                cx.notify();
-            },
-            cx,
-        ));
+        out.push(
+            self.catalog_section_header(
+                "catalog-tags-header",
+                Icon::Accent,
+                t!("catalog.tags").into_owned(),
+                self.catalog_ui.tags_collapsed,
+                vec![new_tag_btn],
+                |this, cx| {
+                    this.catalog_ui.tags_collapsed = !this.catalog_ui.tags_collapsed;
+                    cx.notify();
+                },
+                cx,
+            )
+            .on_mouse_down(MouseButton::Right, Self::part_menu(SidebarPart::Tags, cx))
+            .into_any_element(),
+        );
         if self.catalog_ui.tags_collapsed {
             return;
         }
@@ -186,18 +265,25 @@ impl Sidebar {
         .tooltip_below(t!("catalog.new_collection"))
         .into_any_element();
 
-        out.push(self.catalog_section_header(
-            "catalog-cols-header",
-            Icon::Shelf,
-            t!("catalog.collections").into_owned(),
-            self.catalog_ui.cols_collapsed,
-            vec![smart_btn, new_col_btn],
-            |this, cx| {
-                this.catalog_ui.cols_collapsed = !this.catalog_ui.cols_collapsed;
-                cx.notify();
-            },
-            cx,
-        ));
+        out.push(
+            self.catalog_section_header(
+                "catalog-cols-header",
+                Icon::Shelf,
+                t!("catalog.collections").into_owned(),
+                self.catalog_ui.cols_collapsed,
+                vec![smart_btn, new_col_btn],
+                |this, cx| {
+                    this.catalog_ui.cols_collapsed = !this.catalog_ui.cols_collapsed;
+                    cx.notify();
+                },
+                cx,
+            )
+            .on_mouse_down(
+                MouseButton::Right,
+                Self::part_menu(SidebarPart::Collections, cx),
+            )
+            .into_any_element(),
+        );
         if self.catalog_ui.cols_collapsed {
             return;
         }
@@ -256,18 +342,21 @@ impl Sidebar {
         cx: &mut Context<Self>,
     ) {
         out.push(section_rule("catalog-offline"));
-        out.push(self.catalog_section_header(
-            "catalog-offline-header",
-            Icon::Drive,
-            t!("offline.drives").into_owned(),
-            self.catalog_ui.offline_collapsed,
-            Vec::new(),
-            |this, cx| {
-                this.catalog_ui.offline_collapsed = !this.catalog_ui.offline_collapsed;
-                cx.notify();
-            },
-            cx,
-        ));
+        out.push(
+            self.catalog_section_header(
+                "catalog-offline-header",
+                Icon::Drive,
+                t!("offline.drives").into_owned(),
+                self.catalog_ui.offline_collapsed,
+                Vec::new(),
+                |this, cx| {
+                    this.catalog_ui.offline_collapsed = !this.catalog_ui.offline_collapsed;
+                    cx.notify();
+                },
+                cx,
+            )
+            .into_any_element(),
+        );
         if self.catalog_ui.offline_collapsed {
             return;
         }
@@ -318,6 +407,7 @@ impl Sidebar {
                 .items_center()
                 .gap(theme::s_4())
                 .h(theme::h_row_side())
+                .on_mouse_down(MouseButton::Right, Self::part_menu(SidebarPart::Tools, cx))
                 .child(
                     div()
                         .id("sidebar-dedup")
@@ -406,7 +496,7 @@ impl Sidebar {
         buttons: Vec<AnyElement>,
         toggle: fn(&mut Self, &mut Context<Self>),
         cx: &mut Context<Self>,
-    ) -> AnyElement {
+    ) -> Stateful<Div> {
         let _ = self;
         let glyph = svg()
             .path(Icon::ChevronRight.path())
@@ -461,7 +551,6 @@ impl Sidebar {
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                 toggle(this, cx);
             }))
-            .into_any_element()
     }
 }
 

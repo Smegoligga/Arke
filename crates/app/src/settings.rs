@@ -1097,6 +1097,12 @@ pub(crate) struct Settings {
     /// Sidebar sections hidden from their heading's menu, shown again from the menu of the
     /// sidebar's empty space (#323).
     pub(crate) hidden_sections: Vec<SidebarSection>,
+    /// The sidebar shows the Tags section. Off, tags work as before everywhere else.
+    pub(crate) sidebar_tags: bool,
+    /// The sidebar shows the Collections section.
+    pub(crate) sidebar_collections: bool,
+    /// The sidebar shows the row with Duplicate files and Disk usage.
+    pub(crate) sidebar_tools: bool,
     /// Places taken off the sidebar one by one from their menu (#670, #688, #855, #947, #376): a
     /// drive, the user folder, a cloud folder, a WSL distribution, a Windows folder. Shown again
     /// from "Show hidden items" in the sidebar's menus; Home and the path bar still list them.
@@ -1477,6 +1483,9 @@ impl Default for Settings {
             sidebar_follow: false,
             collapsed_sections: Vec::new(),
             hidden_sections: Vec::new(),
+            sidebar_tags: true,
+            sidebar_collections: true,
+            sidebar_tools: true,
             hidden_places: Vec::new(),
             sidebar_order: Vec::new(),
             pane_bar_order: Vec::new(),
@@ -3308,6 +3317,28 @@ mod tests {
         assert!(odd.show_hidden, "the rest of the file loads");
         assert!(odd.sidebar_order.is_empty());
         assert_eq!(odd.pane_bar_hidden, ["cut"]);
+    }
+
+    /// Tags, Collections and the tools are shown unless the file says otherwise, and each is kept
+    /// on its own.
+    #[test]
+    fn hidden_sidebar_parts_are_kept() {
+        let read = |json: &[u8]| parse_settings(json, Path::new("settings.json")).unwrap();
+        let parts = |s: &Settings| [s.sidebar_tags, s.sidebar_collections, s.sidebar_tools];
+        assert_eq!(parts(&Settings::default()), [true; 3]);
+        assert_eq!(parts(&read(b"{}")), [true; 3], "a file from before");
+        for ix in 0..3 {
+            let mut want = [true; 3];
+            want[ix] = false;
+            let s = Settings {
+                sidebar_tags: want[0],
+                sidebar_collections: want[1],
+                sidebar_tools: want[2],
+                ..Settings::default()
+            };
+            let back = read(&serde_json::to_vec(&s).unwrap());
+            assert_eq!(parts(&back), want);
+        }
     }
 
     /// Hidden sidebar sections are kept, once each; a name from a later version is skipped.

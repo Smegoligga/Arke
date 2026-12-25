@@ -276,6 +276,36 @@ fn picked(answer: &Response) -> &str {
         .unwrap()
 }
 
+/// The sidebar of an Open window has the places alone, whether or not Tags, Collections and the
+/// tools are hidden in Arke's own windows.
+#[gpui::test]
+fn the_sidebar_has_no_tags_collections_or_tools(cx: &mut TestAppContext) {
+    let p = picker(cx, any(Mode::Open));
+    for shown in [true, false] {
+        p.cx.update(|_, cx| {
+            SettingsStore::global(cx).update(cx, |store, cx| {
+                store.update(
+                    |st| {
+                        st.sidebar_tags = shown;
+                        st.sidebar_collections = shown;
+                        st.sidebar_tools = shown;
+                    },
+                    cx,
+                );
+            });
+        });
+        p.cx.run_until_parked();
+        assert!(p.cx.debug_bounds("this-pc-header").is_some());
+        for part in [
+            "catalog-tags-header",
+            "catalog-cols-header",
+            "sidebar-dedup",
+        ] {
+            assert!(p.cx.debug_bounds(part).is_none(), "{part}, {shown}");
+        }
+    }
+}
+
 /// Every key narrows the list to the names of this folder that go with what is typed, folders
 /// too, within the type of file chosen. The box emptied, the whole list is back.
 #[gpui::test]
