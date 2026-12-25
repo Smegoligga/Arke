@@ -40,6 +40,18 @@ Not sure which one? Most PCs are x64.
 
 </div>
 
+## This fork
+
+This is a changed version of Arke that behaves more like Windows File Explorer. Its downloads are on [its own releases page](https://github.com/Smegoligga/Arke/releases); every other link here is the original Arke.
+
+- Search looks in every subfolder from the start, with the search box beside the path.
+- Enter finishes a rename and nothing else, and New folder is no longer where Cut was.
+- Rows touch each other, and pasting text no longer makes a file.
+- Arke's Open and Save windows filter as you type a name and always add the file type.
+- Tags, Collections, Duplicate files and Disk usage can be hidden from the sidebar.
+
+The full list is in Settings > Fork features.
+
 > [!IMPORTANT]
 > Arke is published only here on [GitHub Releases](https://github.com/Koimsurai/Arke/releases) and through the [Scoop bucket](https://github.com/Koimsurai/scoop-bucket), with a mirror on [SourceForge](https://sourceforge.net/projects/arke/). Other download sites aren't run by me, and their files don't match the official releases; `arke-explorer.com` and `github.com/arke-file-explorer` [serve malware](https://github.com/Koimsurai/Arke/issues/1034). Every release lists SHA-256 checksums to check against, and Arke never asks for administrator rights when it first starts.
 

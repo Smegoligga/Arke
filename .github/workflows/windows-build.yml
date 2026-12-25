@@ -1,4 +1,4 @@
-# Builds Arke for Windows (x64) from main and puts the program and its installer on the releases
+# Builds Arke for Windows (x64) from main or fork and puts the program and its installer on the releases
 # page. Not signed for Arke's own updater: these are downloaded by hand.
 name: windows build
 
