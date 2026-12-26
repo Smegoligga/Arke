@@ -336,7 +336,7 @@ dependencies = [
 
 [[package]]
 name = "arke-app"
-version = "0.14.0"
+version = "0.14.2"
 dependencies = [
  "accesskit",
  "arke-catalog",
@@ -384,7 +384,7 @@ dependencies = [
 
 [[package]]
 name = "arke-catalog"
-version = "0.14.0"
+version = "0.14.2"
 dependencies = [
  "arke-core",
  "blake3",
@@ -432,7 +432,7 @@ dependencies = [
 
 [[package]]
 name = "arke-design-preview"
-version = "0.14.0"
+version = "0.14.2"
 dependencies = [
  "arke-formats",
  "arke-platform",
@@ -450,7 +450,7 @@ dependencies = [
 
 [[package]]
 name = "arke-dialog"
-version = "0.14.0"
+version = "0.14.2"
 dependencies = [
  "embed-resource",
  "parking_lot",
@@ -475,7 +475,7 @@ dependencies = [
 
 [[package]]
 name = "arke-indexd"
-version = "0.14.0"
+version = "0.14.2"
 dependencies = [
  "arke-core",
  "env_logger",

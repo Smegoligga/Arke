@@ -12,7 +12,7 @@ use std::borrow::Cow;
 use gpui::{AnyElement, Context, div, prelude::*};
 use rust_i18n::t;
 
-use super::rows::{group_with, needs};
+use super::rows::{self, group_with, needs};
 use super::{
     Page, SettingsPanel, about, appearance, arrangement, context_menu, dialog, files, fork,
     general, reset, search, search_page, shortcuts, sorting, startup, tabs_sidebar,
@@ -927,11 +927,14 @@ pub(super) static ROWS: &[Row] = &[
         "settings.columns",
         sorting::columns,
     )
+    // The columns shown and their order, which the row's labels set too (#2229).
     .holds(Holds::Value(Value {
         differs: |s, d| {
             crate::prefs::Col::MOVABLE
                 .iter()
                 .any(|c| c.enabled_in(s) != c.enabled_in(d))
+                || crate::prefs::parse_order(&s.column_order)
+                    != crate::prefs::parse_order(&d.column_order)
         },
         copy: |to, from| {
             for col in crate::prefs::Col::MOVABLE {
@@ -940,10 +943,11 @@ pub(super) static ROWS: &[Row] = &[
                     *shown = on;
                 }
             }
+            to.column_order.clone_from(&from.column_order);
         },
         words: |s| {
             Cow::Owned(
-                crate::prefs::Col::MOVABLE
+                crate::prefs::parse_order(&s.column_order)
                     .iter()
                     .filter(|c| c.enabled_in(s))
                     .map(|c| c.label().into_owned())
@@ -1298,7 +1302,7 @@ pub(super) static ROWS: &[Row] = &[
         "settings.search_scope",
         search_page::drives,
     )
-    .words(&["exclude", "drives"])
+    .words(&["exclude", "drives", "default", "temp", "cache", "winsxs"])
     .holds(Holds::UserData),
     Row::new(
         (P::Search, G::Network, 10),
@@ -1735,7 +1739,9 @@ fn draw_row(
     search::keywords(row.keywords);
     reset::begin(mark.clone());
     fork::begin(row.key);
+    rows::begin_texts(row.key);
     let drawn = (row.draw)(p, cx);
+    rows::end_texts();
     fork::end();
     reset::end();
     search::keywords(&[]);

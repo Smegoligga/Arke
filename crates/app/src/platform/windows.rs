@@ -2,6 +2,7 @@
 //! and the Windows code that needs the app. The rest of the Windows code is arke-platform's
 //! `windows` module, re-exported here so the app names it as before.
 
+pub(crate) mod exe_follow;
 pub(crate) mod folder_com;
 pub(crate) mod folder_continue;
 pub(crate) mod folder_handler;
@@ -46,19 +47,25 @@ pub(crate) use arke_platform::windows::{
     mouse_hover_time, move_cursor_to, network_drive_roots, os_str_to_wide, os_string_from_wide,
     raw_command_line, read_reg_dword, read_reg_string, reg_subkeys, run_elevated, set_dark_frame,
     shutting_down, snap_to_default_button, supports_mica, system_accent, system_display_locale,
-    text_locale, ui_locale, user_locale_name, webdav_transport, windows_front_to_back,
-    windows_version,
+    text_locale, too_old_for_windows, ui_locale, user_locale_name, webdav_transport,
+    wheel_lines_per_notch, windows_front_to_back, windows_version,
 };
 pub(crate) use arke_platform::windows::{
-    app_id, bitlocker, cloud, devnotify, dialog_machine, dialog_reg, dialog_window, dragimage,
-    e_hook, eject, elevation, external_pipe, fast_copy, fast_recycle, fileops, folder_visit,
-    hotkey, http, icons, jumplist, long_path, menu, menu_parts, net, open_together, open_with,
-    openinfolder, optical, packaged, pdf, picker, process, program_drop, quick_access, recycle,
-    redirection_guard, registry, shell_drop, shell_new, shell_notify, takeover, taskbar_progress,
-    text, to_explorer, tray, viewsite, virtual_drop,
+    app_id, bitlocker, cloud, devnotify, dialog_machine, dialog_reg, dialog_window, disk_seeks,
+    dragimage, e_hook, eject, elevation, external_pipe, fast_copy, fast_recycle, fileops,
+    folder_visit, hotkey, http, icons, jumplist, long_path, menu, menu_parts, net, open_together,
+    open_with, openinfolder, optical, packaged, pdf, picker, process, program_drop, quick_access,
+    recycle, redirection_guard, registry, shell_drop, shell_new, shell_notify, takeover,
+    taskbar_progress, text, to_explorer, tray, viewsite, virtual_desktop, virtual_drop,
 };
 #[cfg(test)]
 pub(crate) use arke_platform::windows::{long_tempdir, set_file_times};
+
+/// Whether watching a whole drive for changes costs nothing until something changes: here it is
+/// one recursive change notification on the drive's root folder, which reads nothing.
+pub(crate) const fn tree_watch_is_free() -> bool {
+    true
+}
 
 use crate::shell::WindowRef;
 use crate::shell::{
@@ -66,6 +73,8 @@ use crate::shell::{
     RegionalPart, Shell, ShellError,
 };
 
+const DRIVE_UNKNOWN: u32 = 0;
+const DRIVE_NO_ROOT_DIR: u32 = 1;
 const DRIVE_REMOVABLE: u32 = 2;
 const DRIVE_FIXED: u32 = 3;
 const DRIVE_REMOTE: u32 = 4;
@@ -189,7 +198,7 @@ fn set_shortcut(path: &std::path::Path, on: bool, args: &str) -> Result<(), Shel
     if !on {
         return Ok(remove_shortcut(path)?);
     }
-    let exe = std::env::current_exe()?;
+    let exe = crate::paths::own_exe()?;
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
@@ -335,6 +344,7 @@ pub(crate) fn ui_activity() -> Option<crate::ui_stall::UiSample> {
     Some(crate::ui_stall::UiSample {
         now_ms: read.now_ms,
         since_ms: read.since_ms,
+        cpu_ms: ui_thread_cpu_ms(),
         busy: read.work.map(|work| match work {
             gpui_windows::UiWork::Message(message) => gpui_windows::message_name(message)
                 .map_or(UiWork::EventNumber(message), UiWork::Event),
@@ -342,6 +352,72 @@ pub(crate) fn ui_activity() -> Option<crate::ui_stall::UiSample> {
             gpui_windows::UiWork::Event(name) => UiWork::Event(name),
         }),
     })
+}
+
+/// The UI thread's handle, opened with query access by [`note_ui_thread`] (the raw value: a
+/// `HANDLE` isn't `Sync`). Kept open for the whole run, since the stall log reads it from then on.
+static UI_THREAD: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
+
+/// Remembers the calling thread as the UI thread, for [`ui_thread_cpu_ms`]. Call on the UI thread
+/// before the stall log's thread starts.
+pub(crate) fn note_ui_thread() {
+    use std::sync::atomic::Ordering;
+    use windows::Win32::System::Threading::{
+        GetCurrentThreadId, OpenThread, THREAD_QUERY_LIMITED_INFORMATION,
+    };
+    // SAFETY: a plain call, no pointers.
+    let me = unsafe { GetCurrentThreadId() };
+    // SAFETY: a plain call taking this thread's id; the handle is only stored.
+    if let Ok(handle) = unsafe { OpenThread(THREAD_QUERY_LIMITED_INFORMATION, false, me) } {
+        UI_THREAD.store(handle.0 as isize, Ordering::Release);
+    }
+}
+
+/// The CPU time the UI thread has used so far (kernel plus user, ms), from any thread; `None`
+/// before [`note_ui_thread`] or when the system doesn't say. One system call.
+fn ui_thread_cpu_ms() -> Option<u64> {
+    use std::sync::atomic::Ordering;
+    use windows::Win32::Foundation::HANDLE;
+    use windows::Win32::System::Threading::GetThreadTimes;
+    let raw = UI_THREAD.load(Ordering::Acquire);
+    if raw == 0 {
+        return None;
+    }
+    let (mut created, mut exited, mut kernel, mut user) = (
+        FILETIME::default(),
+        FILETIME::default(),
+        FILETIME::default(),
+        FILETIME::default(),
+    );
+    // SAFETY: the handle was opened with query access and is never closed; the four FILETIMEs are
+    // valid for the call.
+    unsafe {
+        GetThreadTimes(
+            HANDLE(raw as *mut std::ffi::c_void),
+            &raw mut created,
+            &raw mut exited,
+            &raw mut kernel,
+            &raw mut user,
+        )
+    }
+    .ok()?;
+    let ticks = |t: FILETIME| (u64::from(t.dwHighDateTime) << 32) | u64::from(t.dwLowDateTime);
+    // FILETIME ticks are 100 ns.
+    Some((ticks(kernel) + ticks(user)) / 10_000)
+}
+
+/// Runs `f` once the DirectX devices the platform makes ahead exist, or at once when none are
+/// being made (see `third_party/gpui-pre-windows/src/directx_devices.rs`). Returns whether `f` is
+/// still to run. `f` runs on the thread making the devices: keep it short.
+pub(crate) fn when_devices_ready(f: impl FnOnce() + Send + 'static) -> bool {
+    gpui_windows::when_devices_ready(f)
+}
+
+/// Blocks until the UI thread is busy or `timeout` has passed (see
+/// `third_party/gpui-pre-windows/src/ui_activity.rs`); the stall log's thread waits here while
+/// the UI thread idles.
+pub(crate) fn wait_ui_busy(timeout: Option<std::time::Duration>) {
+    gpui_windows::wait_for_busy(timeout);
 }
 
 /// Marks `window` as Arke's on the taskbar, so that pinned it starts a plain `arke.exe` (#589),
@@ -529,6 +605,15 @@ pub(crate) fn clipboard_thread() -> virtual_drop::ComThread {
     virtual_drop::ComThread::ole()
 }
 
+/// While the guard lives, Cancel of `progress` interrupts the call this thread makes into the
+/// program that copied the clipboard's files, and the log says when it keeps the paste waiting
+/// ([`virtual_drop::CancelsCalls`], #1705). On a [`clipboard_thread`]; dropped there.
+pub(crate) fn cancel_source_calls(
+    progress: &std::sync::Arc<crate::shell::OpProgress>,
+) -> virtual_drop::CancelsCalls {
+    virtual_drop::CancelsCalls::on(progress)
+}
+
 /// Asks the program that put files on the clipboard for them, until the result drops
 /// ([`virtual_drop::ask_for_files`]). On a [`clipboard_thread`].
 pub(crate) fn ask_for_clipboard_files() -> Option<virtual_drop::AskedFiles> {
@@ -651,6 +736,53 @@ pub(crate) fn before_quit() {
     fileops::render_clipboard_on_quit();
     // Remote items (virtual files) can't be read without Arke, so they are taken off instead.
     remote_clip::clear_on_quit();
+}
+
+/// What Windows needs once Arke's last window closes and it waits in the background: clipboard
+/// formats Arke promised and nobody asked for yet are made and put there now, so programs reading
+/// the clipboard meanwhile don't wait for a process in the background (#1888). Doesn't wait;
+/// nothing to do if Arke put no files on the clipboard.
+pub(crate) fn before_background() {
+    fileops::render_clipboard_in_background();
+}
+
+/// No window is open and the background work that could need one is done: the renderer lets go
+/// of the GPU devices once the last window is torn down and while the user is away (the session
+/// locked, the display off, the computer asleep), and with them the graphics driver's threads and
+/// memory (#966). They are made again as the user comes back, or for the next window.
+pub(crate) fn release_gpu() {
+    gpui_windows::release_gpu_when_idle();
+}
+
+/// What else Arke keeps for a user who is there follows the same detector as the GPU: `callback`
+/// runs as the user goes away (`Some`, why: the session locked, the display off, the computer going
+/// to sleep) and as they come back (`None`), on the platform's thread, so it must only hand work
+/// to a thread of its own. Told once the GPU release has been asked for (`release_gpu`).
+pub(crate) fn on_user_presence(callback: impl Fn(Option<&'static str>) + Send + Sync + 'static) {
+    gpui_windows::on_user_presence(callback);
+}
+
+/// A window is asked for: the GPU devices start being made again at once, on another thread, if
+/// they were let go. Any thread.
+pub(crate) fn prepare_gpu() {
+    gpui_windows::prepare_gpu();
+}
+
+/// Whether `window` is minimized: nothing of it is on screen.
+pub(crate) fn is_minimized(window: WindowRef) -> bool {
+    // SAFETY: a plain query of a window handle; a handle that no longer exists answers false.
+    unsafe {
+        windows::Win32::UI::WindowsAndMessaging::IsIconic(windows::Win32::Foundation::HWND(
+            window.raw() as *mut _,
+        ))
+    }
+    .as_bool()
+}
+
+/// Memory is short: `window`, if minimized, gives back what its swap chain holds, and makes it
+/// again when restored. Whether it gave it back now. UI thread.
+pub(crate) fn release_minimized_surface(window: WindowRef) -> bool {
+    gpui_windows::release_minimized_surface(window.raw())
 }
 
 /// Re-reads the Windows settings the widgets follow: "Animation effects" and "Always show
@@ -1165,7 +1297,9 @@ impl Shell for WinShell {
                     volume_label(&root_w).unwrap_or_else(|| t!("drive.local").into_owned()),
                     false,
                 ),
-                DRIVE_REMOTE => (
+                // A remembered mapped drive that isn't connected has no root (listed by
+                // `listed_drives`, any provider); named from the stored mapping, like a connected one.
+                DRIVE_REMOTE | DRIVE_UNKNOWN | DRIVE_NO_ROOT_DIR => (
                     // Like File Explorer: custom label or "share (\\server)"; no network access
                     crate::platform::windows::net::mapped_drive_label(letter)
                         .unwrap_or_else(|| t!("drive.network").into_owned()),
@@ -1370,9 +1504,10 @@ impl Shell for WinShell {
             !arke_core::fs::is_ui_thread(),
             "open_many must not run on the UI thread"
         );
-        // Files that open with the same program, in one folder, go to it in one call (#747). What
-        // starts by itself (programs, scripts, shortcuts), and paths past `MAX_PATH` (which
-        // `open` shortens), open one by one as before.
+        // Files that open with the same program go to it in one call (#747), from whichever
+        // folders they are in (search results, #1979). What starts by itself (programs, scripts,
+        // shortcuts), and paths past `MAX_PATH` (which `open` shortens), open one by one as
+        // before.
         let groups = crate::shell::open_groups(paths, |path| {
             if crate::shell::runs_itself(path) || path.as_os_str().len() >= 240 {
                 return None;
@@ -1387,25 +1522,23 @@ impl Shell for WinShell {
                 }
                 continue;
             }
-            match open_together::open_together(&group) {
-                Ok(()) => {
-                    for path in group.iter().filter(|p| records_as_recent(p)) {
-                        // As in `open`: File Explorer lists the files it opens in Recent items.
-                        let file = wide(path.as_os_str());
-                        // SAFETY: file is a NUL-terminated wide path that lives past the call.
-                        unsafe {
-                            SHAddToRecentDocs(SHARD_PATHW.0 as u32, Some(file.as_ptr().cast()));
-                        }
-                    }
+            if open_group(&group) {
+                continue;
+            }
+            // Files from several folders that couldn't go together: each folder's files in one
+            // call, as before #1979, so they never fare worse than they did.
+            let folders = crate::shell::open_groups(&group, |p| p.parent().map(Path::to_path_buf));
+            // One folder: that is what was just tried.
+            let several = folders.len() > 1;
+            for part in folders {
+                if several && part.len() > 1 && open_group(&part) {
+                    continue;
                 }
-                Err(error) => {
-                    // No default verb for all of them (or the Shell refused): one by one, as
-                    // before, so each gets its own error or "Open with" prompt.
-                    log::debug!("open together failed, opening one by one: {error:?}");
-                    for path in &group {
-                        if let Err(error) = self.open(path, sort) {
-                            failed.push((path.clone(), error));
-                        }
+                // No default verb for all of them (or the Shell refused): one by one, as
+                // before, so each gets its own error or "Open with" prompt.
+                for path in &part {
+                    if let Err(error) = self.open(path, sort) {
+                        failed.push((path.clone(), error));
                     }
                 }
             }
@@ -1679,6 +1812,11 @@ impl Shell for WinShell {
         fileops::undo_tracked(undo, owner, progress).map_err(ShellError::from)
     }
 
+    fn recycle_bin_watch_dirs(&self) -> Vec<PathBuf> {
+        debug_assert!(!arke_core::fs::is_ui_thread());
+        crate::platform::windows::recycle::watch_dirs()
+    }
+
     fn recycle_bin(
         &self,
         found: &mut dyn FnMut(Vec<crate::shell::RecycledItem>) -> bool,
@@ -1808,6 +1946,11 @@ impl Shell for WinShell {
         crate::platform::windows::icons::file_icon(path, size)
     }
 
+    fn file_icon_again(&self, path: &Path, size: u32) -> Option<arke_core::thumbs::Thumbnail> {
+        debug_assert!(!arke_core::fs::is_ui_thread());
+        crate::platform::windows::icons::file_icon_again(path, size)
+    }
+
     fn type_icon(&self, ext: &str, px: u32) -> Option<arke_core::thumbs::Thumbnail> {
         debug_assert!(!arke_core::fs::is_ui_thread());
         crate::platform::windows::dragimage::registered_type_icon(ext, px)
@@ -1932,6 +2075,11 @@ impl Shell for WinShell {
     fn packaged_item_types(&self, clsid: &str) -> Vec<String> {
         debug_assert!(!arke_core::fs::is_ui_thread());
         crate::platform::windows::packaged::item_types(clsid)
+    }
+
+    fn com_class_registered(&self, clsid: &str) -> bool {
+        debug_assert!(!arke_core::fs::is_ui_thread());
+        crate::platform::windows::packaged::class_registered(clsid)
     }
 
     fn packaged_commands(&self, kind: &str) -> Vec<String> {
@@ -2081,6 +2229,21 @@ impl Shell for WinShell {
             out.push(crate::home::RecentFile { path: target, used });
         }
         out
+    }
+
+    fn recent_items_paths(&self) -> Option<(PathBuf, PathBuf)> {
+        use windows::Win32::UI::Shell::FOLDERID_Recent;
+        /// File Explorer's own jump list, which holds Quick Access's pinned and frequent folders
+        /// (its AppID's hash names the file).
+        const QUICK_ACCESS: &str =
+            r"AutomaticDestinations\f01b4d95cf55d32a.automaticDestinations-ms";
+        debug_assert!(
+            !arke_core::fs::is_ui_thread(),
+            "recent_items_paths must not run on the UI thread"
+        );
+        let dir = known_folder(&FOLDERID_Recent)?;
+        let pins = dir.join(QUICK_ACCESS);
+        Some((dir, pins))
     }
 
     fn remove_recent_file(&self, path: &Path) -> Result<(), ShellError> {
@@ -3585,6 +3748,23 @@ fn previous_version_class(path: &Path) -> Option<Vec<u16>> {
 /// copies (remote downloads), whose entries would go dead once the cache is pruned.
 fn records_as_recent(path: &Path) -> bool {
     !is_lnk(path) && !in_arke_temp(path, &std::env::temp_dir()) && !path.is_dir()
+}
+
+/// Hands `files` to their program in one call (`open_together`) and, when it went, lists them in
+/// Recent items as `open` does. False, with nothing started, when they couldn't go together.
+fn open_group(files: &[PathBuf]) -> bool {
+    if let Err(error) = open_together::open_together(files) {
+        log::debug!("could not open {} files together: {error:?}", files.len());
+        return false;
+    }
+    log::info!("opened {} files together", files.len());
+    for path in files.iter().filter(|p| records_as_recent(p)) {
+        // As in `open`: File Explorer lists the files it opens in Recent items.
+        let file = wide(path.as_os_str());
+        // SAFETY: file is a NUL-terminated wide path that lives past the call.
+        unsafe { SHAddToRecentDocs(SHARD_PATHW.0 as u32, Some(file.as_ptr().cast())) };
+    }
+    true
 }
 
 /// Whether `path` is under Arke's folders in `temp`: `Arke` (holds the remote cache, see

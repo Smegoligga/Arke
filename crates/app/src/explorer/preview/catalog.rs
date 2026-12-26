@@ -101,11 +101,12 @@ pub(super) fn picture_data_with_design(
 }
 
 /// Loads a design file's embedded thumbnail together with its PSD canvas/color-mode metadata.
+/// `None` when it carries no thumbnail.
 pub(super) fn load_design(
     fs: &dyn Fs,
     path: &Path,
     design: arke_core::filetype::DesignFile,
-) -> PreviewData {
+) -> Option<PreviewData> {
     let psd = matches!(design, arke_core::filetype::DesignFile::Photoshop)
         .then(|| {
             fs.open(path)
@@ -114,9 +115,7 @@ pub(super) fn load_design(
         })
         .flatten();
     arke_core::thumbs::design_thumbnail(fs, path, design, IMAGE_SIDE)
-        .map_or(PreviewData::Nothing, |pic| {
-            picture_data_with_design(pic, psd)
-        })
+        .map(|pic| picture_data_with_design(pic, psd))
 }
 
 impl PreviewPane {

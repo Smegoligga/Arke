@@ -410,8 +410,7 @@ fn collect_saved_network(places: &[Place], cx: &App) -> Vec<(String, PathBuf)> {
         }
     }
     if let Some(store) = SettingsStore::try_global(cx) {
-        let s = &store.read(cx).settings;
-        for share in &s.net_places {
+        for share in &store.read(cx).state.get().net_places {
             if !out
                 .iter()
                 .any(|(_, existing)| arke_core::path::same(existing, share))

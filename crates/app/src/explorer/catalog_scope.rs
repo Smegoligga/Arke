@@ -12,6 +12,7 @@ use rust_i18n::t;
 
 use super::Explorer;
 use super::scope::{MAX_COMPUTER_HITS, Scope};
+use super::search_select::Fresh;
 
 /// Searches saved offline snapshots for volumes that are NOT currently plugged in (skipped when
 /// the drive is present in `live_roots` so live NTFS hits aren't duplicated).
@@ -202,9 +203,8 @@ impl Explorer {
                 if this.pc_query.serial != serial || this.active_scope() != Scope::Computer {
                     return;
                 }
-                let results = this.without_gone(results);
-                let results = this.arrange_results(results);
-                this.show_search_results(results);
+                this.pc_query.task = None;
+                this.show_search_results(results, Fresh::Query);
                 cx.notify();
             });
         }));

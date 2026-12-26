@@ -16,7 +16,7 @@ use arke_catalog::store::{
 use arke_core::filetype::{FileKind, kind_for_path};
 use arke_core::filter::QueryMatcher;
 use arke_core::format::format_size;
-use arke_core::index_query::Query;
+use arke_core::index_query::{BestBy, Query};
 use gpui::{
     AnyElement, App, ClickEvent, Context, Entity, FocusHandle, Focusable, KeyDownEvent,
     MouseButton, MouseDownEvent, Render, SharedString, Subscription, Task, UniformListScrollHandle,
@@ -382,7 +382,7 @@ impl CatalogView {
         let search = GlobalSearch::global(cx).and_then(|g| {
             let g = g.read(cx);
             g.enabled()
-                .then(|| g.search(query_text.clone(), 500, false, cx))
+                .then(|| g.search(query_text.clone(), 500, false, BestBy::Match, cx))
                 .flatten()
         });
         let Some(search) = search else {

@@ -118,13 +118,19 @@ impl Explorer {
                 self.open_as_folder(&archives, cx);
             }
             C::OpenInNewTab => {
-                if !Self::open_folders_in_tabs(&targets, cx)
-                    && let Some((path, true)) = targets.first().cloned()
-                {
-                    cx.emit(ExplorerEvent::OpenInNewTab {
-                        path,
-                        activate: true,
-                    });
+                if Self::open_folders_in_tabs(&targets, cx) {
+                    // Several folders, each in a tab of its own.
+                } else if let Some((path, is_dir)) = targets.first().cloned() {
+                    let activate = crate::explorer::MENU_NEW_TAB_IN_FRONT;
+                    if is_dir {
+                        cx.emit(ExplorerEvent::OpenInNewTab { path, activate });
+                    } else {
+                        // A shortcut to a folder (#875): resolved as a double click does.
+                        self.open_archives_in(
+                            &[path],
+                            crate::explorer::enter::EnterIn::Tab { activate },
+                        );
+                    }
                 }
             }
             C::OpenInSplit => {
@@ -149,7 +155,7 @@ impl Explorer {
             }
             C::SelectAllText => self.preview.update(cx, PreviewPane::select_all_text),
             // From a folder's menu: into that folder; from the background's: into this one.
-            C::Paste => match targets.first() {
+            C::Paste | C::PasteInto => match targets.first() {
                 Some((folder, true)) => self.paste_into(folder.clone(), cx),
                 _ => self.paste_files(&PasteFiles, window, cx),
             },
@@ -224,10 +230,7 @@ impl Explorer {
             C::CopyRelativePath => self.copy_relative_paths(&targets),
             C::CopyAddress => self.copy_address(&targets),
             C::EditAddress => self.start_edit_path(window, cx),
-            C::ClearHistory => {
-                crate::settings::SettingsStore::global(cx)
-                    .update(cx, |s, cx| s.update(|st| st.recent.clear(), cx));
-            }
+            C::ClearHistory => crate::session_state::clear_recent_folders(cx),
             C::RevealInExplorer => self.reveal_in_explorer(&targets),
             C::KeepOnDevice | C::FreeUpSpace => {
                 let pin = match (command, self.cloud_state(&targets)) {
@@ -246,6 +249,8 @@ impl Explorer {
                         )
                         .into_owned())));
                     }
+                    // Done or not, some may have changed: their marks are read again.
+                    let _ = tx.send(AppEvent::CloudPinned(paths));
                 });
             }
             C::OpenTerminal => self.open_terminal(&targets),
@@ -405,7 +410,7 @@ impl Explorer {
                     });
                 }
             }
-            C::Side(_) => Self::run_side_row(command, cx),
+            C::Side(..) => Self::run_side_row(command, cx),
             // Disabled rows like "Loading..."; never executed.
             C::DropCancel | C::MoreOptions | C::PinPending(_) | C::Recalled(_) => {}
             C::Shell(_) | C::ShellPart { .. } if shares => {
@@ -413,11 +418,13 @@ impl Explorer {
             }
             C::Shell(id) => {
                 if let Some(session) = menu.shell_session {
-                    self.invoke_shell_menu(session, id, others, menu.position, window);
+                    let at = (targets.as_slice(), menu.position);
+                    self.invoke_shell_menu(session, id, others, at, window);
                 }
             }
             C::ShellPart { session, id } => {
-                self.invoke_shell_menu(session, id, others, menu.position, window);
+                let at = (targets.as_slice(), menu.position);
+                self.invoke_shell_menu(session, id, others, at, window);
             }
             C::TogglePin => self.toggle_favorite(&targets, cx),
             C::ToggleTag(_)

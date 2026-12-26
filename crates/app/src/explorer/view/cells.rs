@@ -21,6 +21,7 @@ use gpui::{
 use super::super::told_highlight;
 use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
+use crate::media::ItemPicture;
 use crate::shell::KnownFolder;
 use crate::text_input::TextInput;
 use crate::theme;
@@ -368,13 +369,14 @@ impl gpui::Element for OverItems {
 /// arrow of a symlink or junction.
 pub(crate) fn entry_visual(
     entry: &Entry,
-    image: Option<Arc<RenderImage>>,
+    image: Option<ItemPicture>,
     image_size: Pixels,
     icon_size: Pixels,
     scale: f32,
 ) -> AnyElement {
     let visual = match image {
-        Some(image) => own_visual(image, image_size, icon_size, scale),
+        Some(own) if own.own_icon => file_icon(own.image, image_size),
+        Some(own) => own_visual(own.image, image_size, icon_size, scale),
         None => entry_icon(entry, icon_size),
     };
     if entry.is_link() {
@@ -384,9 +386,9 @@ pub(crate) fn entry_visual(
 }
 
 /// The current user's known folders (Desktop, Downloads, ...) in or under a folder being listed,
-/// by path key: [`crate::shell::Shell::load_places`] finds them where they are, a moved one
-/// (`D:\Downloads`) too (#915). Made once per frame; in nearly every folder it holds none, and
-/// then asks nothing of a row.
+/// by path key, from the [`crate::known_places::KnownMap`]: the shell finds them where they are, a
+/// moved one (`D:\Downloads`) too (#915, #1820). Made once per frame; in nearly every folder it
+/// holds none, and then asks nothing of a row.
 pub(crate) struct KnownHere {
     dir: PathBuf,
     places: Vec<(String, KnownFolder)>,
@@ -394,21 +396,17 @@ pub(crate) struct KnownHere {
 
 impl KnownHere {
     /// The known folders with an icon of their own ([`known_folder_icon`]) in or under `dir`.
-    pub(crate) fn new(dir: &Path, places: &[crate::shell::Place]) -> Self {
+    pub(crate) fn new(dir: &Path, known: &crate::known_places::KnownMap) -> Self {
         let mut dir_key = None;
         let mut found = Vec::new();
-        for place in places {
-            let crate::shell::PlaceKind::Folder(kind) = place.kind else {
-                continue;
-            };
+        for (key, kind) in known.folders() {
             if known_glyph(kind).is_none() {
                 continue;
             }
             let here: &str = dir_key.get_or_insert_with(|| arke_core::path::key(dir));
-            let key = arke_core::path::key(&place.path);
             // No folder: the hits of a search of the whole PC, named by their whole path.
-            if here.is_empty() || (key != here && arke_core::path::key_within(&key, here)) {
-                found.push((key, kind));
+            if here.is_empty() || (key != here && arke_core::path::key_within(key, here)) {
+                found.push((key.to_owned(), kind));
             }
         }
         Self {
@@ -606,7 +604,19 @@ pub(super) fn is_system_icon_image(width: i32, height: i32, icon_size: Pixels, s
     }
 }
 
-/// An item's own picture: its thumbnail, `image_size` wide, or its icon, `icon_size` wide.
+/// The icon in a file itself, a program's or a shortcut's, `size` wide: as big as a thumbnail, as
+/// in File Explorer (#2315).
+pub(super) fn file_icon(icon: Arc<RenderImage>, size: Pixels) -> AnyElement {
+    img(icon)
+        .debug_selector(|| "file-icon".to_owned())
+        .size(size)
+        .flex_none()
+        .object_fit(ObjectFit::Contain)
+        .into_any_element()
+}
+
+/// An item's own picture: its thumbnail, `image_size` wide, or the icon of its type or the one its
+/// folder was given, `icon_size` wide.
 pub(super) fn own_visual(
     image: Arc<RenderImage>,
     image_size: Pixels,
@@ -825,7 +835,7 @@ mod whole_pc_hit_tests {
             path: PathBuf::from(r"D:\My files\Downloads"),
             kind: PlaceKind::Folder(KnownFolder::Downloads),
         }];
-        let here = KnownHere::new(Path::new(""), &places);
+        let here = KnownHere::new(Path::new(""), &crate::known_places::KnownMap::of(&places));
         assert_eq!(
             here.of(&hit(r"D:\My files\Downloads")),
             Some(KnownFolder::Downloads)

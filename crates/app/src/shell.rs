@@ -221,26 +221,26 @@ pub(crate) fn window_ref(window: &gpui::Window) -> Option<WindowRef> {
     }
 }
 
-/// `paths` split into the groups that are opened by one call (#747): files in the same folder
-/// with the same `key` (what decides the program they open with: the file type's handler). A
-/// file with no key opens alone. Groups, and the files in them, keep the order of `paths`. Pure.
+/// `paths` split into the groups that are opened by one call (#747): files with the same `key`
+/// (what decides the program they open with: the file type's handler), wherever they are, as
+/// File Explorer hands search results from many folders to one program (#1979). A caller whose
+/// programs can't take files from several folders at once puts the folder in the key. A file
+/// with no key opens alone. Groups, and the files in them, keep the order of `paths`. Pure.
 pub(crate) fn open_groups<K: Eq>(
     paths: &[PathBuf],
     mut key: impl FnMut(&Path) -> Option<K>,
 ) -> Vec<Vec<PathBuf>> {
-    type Own<K> = (Option<PathBuf>, K);
-    let mut groups: Vec<(Option<Own<K>>, Vec<PathBuf>)> = Vec::new();
+    let mut groups: Vec<(Option<K>, Vec<PathBuf>)> = Vec::new();
     for path in paths {
-        let own = key(path).map(|k| (path.parent().map(Path::to_path_buf), k));
-        match own {
-            Some(own) => {
+        match key(path) {
+            Some(program) => {
                 if let Some((_, files)) = groups
                     .iter_mut()
-                    .find(|(group, _)| group.as_ref() == Some(&own))
+                    .find(|(group, _)| group.as_ref() == Some(&program))
                 {
                     files.push(path.clone());
                 } else {
-                    groups.push((Some(own), vec![path.clone()]));
+                    groups.push((Some(program), vec![path.clone()]));
                 }
             }
             None => groups.push((None, vec![path.clone()])),
@@ -346,8 +346,9 @@ pub(crate) enum ShellError {
     /// allowed for the location: they are asked (#381, #1404).
     #[error("{}", arke_remote::RemoteError::Elsewhere(.0.clone()))]
     Elsewhere(String),
-    /// Not available on this shell (default trait implementations).
-    #[error("{}", t!("undo.unsupported"))]
+    /// Not available on this shell (default trait implementations). The text names no command: it
+    /// is shown for whichever one hit it (Undo, Choose another app, ...).
+    #[error("{}", t!("error.unsupported"))]
     Unsupported,
     /// The system has no way to ask for administrator permission (Linux: no `pkexec`, or no
     /// polkit agent to show its prompt), so nothing ran as administrator.
@@ -507,6 +508,7 @@ pub(crate) fn failure_text(failure: &ItemFailure) -> String {
         FailReason::StillBusy => t!("fail.still_busy", name = name),
         FailReason::ReadOnly => t!("fail.read_only", name = name),
         FailReason::PathTooLong => t!("fail.too_long", name = name),
+        FailReason::NameTooLong => t!("fail.name_too_long", name = name),
         FailReason::NoRecycleBin => t!("fail.no_recycle_bin", name = name),
         FailReason::TooBigForBin => t!("fail.too_big_for_bin", name = name),
         FailReason::BadName => t!("fail.bad_name", name = name),
@@ -693,6 +695,7 @@ fn failures_summary_text(summary: &FailureSummary) -> String {
         FailReason::StillBusy => t!("fail.why_still_busy").into_owned(),
         FailReason::ReadOnly => t!("fail.why_read_only").into_owned(),
         FailReason::PathTooLong => t!("fail.why_too_long").into_owned(),
+        FailReason::NameTooLong => t!("fail.why_name_too_long").into_owned(),
         FailReason::NoRecycleBin | FailReason::TooBigForBin => t!("fail.why_no_bin").into_owned(),
         FailReason::BadName | FailReason::BadNameInside => t!("fail.why_bad_name").into_owned(),
         FailReason::DiskFull => t!("fail.why_disk_full").into_owned(),
@@ -851,14 +854,32 @@ pub(crate) enum KnownFolder {
 /// (a move or recycle cancelled halfway redoes only the items it reached). `None` for operations
 /// that can't be redone (permanent delete).
 pub(crate) fn redo_of(op: &FileOp, undo: &Undo) -> Option<FileOp> {
+    use std::collections::HashSet;
     let done: Vec<PathBuf> = match undo {
         Undo::PutBack(items) => items.iter().map(|i| i.parent.join(&i.name)).collect(),
         Undo::Remove(_) => Vec::new(),
     };
+    // Looked up once per source, in a set: in the list, recycling 20,000 files held the UI thread
+    // for 8 s when it ended (20,000 × 20,000 path comparisons).
+    let mut reached_set: HashSet<&Path> = done.iter().map(PathBuf::as_path).collect();
+    // A folder merged into one of its name was moved item by item, each into a folder of its own:
+    // the folder moves again as a whole, or its items would all land in the destination itself.
+    if matches!(op, FileOp::Move { .. }) {
+        let mut folders: HashSet<&Path> = HashSet::new();
+        for item in &done {
+            for folder in item.ancestors().skip(1) {
+                if !folders.insert(folder) {
+                    // So are the folders around it.
+                    break;
+                }
+            }
+        }
+        reached_set.extend(folders);
+    }
     let reached = |sources: &[PathBuf]| -> Vec<PathBuf> {
         let kept: Vec<PathBuf> = sources
             .iter()
-            .filter(|s| done.contains(s))
+            .filter(|s| reached_set.contains(s.as_path()))
             .cloned()
             .collect();
         if kept.is_empty() { done.clone() } else { kept }
@@ -885,7 +906,7 @@ pub(crate) fn redo_of(op: &FileOp, undo: &Undo) -> Option<FileOp> {
         FileOp::RenameMany { items } => {
             let items: Vec<_> = items
                 .iter()
-                .filter(|(path, _)| done.contains(path))
+                .filter(|(path, _)| reached_set.contains(path.as_path()))
                 .cloned()
                 .collect();
             (!items.is_empty()).then_some(FileOp::RenameMany { items })
@@ -893,13 +914,13 @@ pub(crate) fn redo_of(op: &FileOp, undo: &Undo) -> Option<FileOp> {
         // A copy cancelled halfway: copy again the sources whose copies were made (same name),
         // or all of them when the copies were renamed ("x - Copy").
         FileOp::Copy { sources, dest } => {
-            let made: Vec<&std::ffi::OsStr> = match undo {
+            let made: HashSet<&std::ffi::OsStr> = match undo {
                 Undo::Remove(paths) => paths.iter().filter_map(|p| p.file_name()).collect(),
-                Undo::PutBack(_) => Vec::new(),
+                Undo::PutBack(_) => HashSet::new(),
             };
             let kept: Vec<PathBuf> = sources
                 .iter()
-                .filter(|s| s.file_name().is_some_and(|n| made.contains(&n)))
+                .filter(|s| s.file_name().is_some_and(|n| made.contains(n)))
                 .cloned()
                 .collect();
             Some(FileOp::Copy {
@@ -1339,6 +1360,12 @@ pub(crate) trait Shell: Send + Sync + 'static {
         let _ = progress;
         self.undo(undo, owner)
     }
+    /// The folders to watch to hear of every change to the Recycle Bin (items put in or taken out
+    /// by any program), one per drive that has a bin, as of now: asked again each time the bin is
+    /// listed, so a drive that got its bin since is covered. Background thread.
+    fn recycle_bin_watch_dirs(&self) -> Vec<PathBuf> {
+        Vec::new()
+    }
     /// Recycle Bin contents across all drives, handed to `found` a few items at a time as they are
     /// read (#660); `found` returns `false` to stop there. Read only. Background thread.
     fn recycle_bin(
@@ -1538,6 +1565,13 @@ pub(crate) trait Shell: Send + Sync + 'static {
     /// System icon (only requested for `.exe`, `.lnk`, `.ico`). Background thread (COM, may read the file).
     fn file_icon(&self, path: &Path, size: u32) -> Option<arke_core::thumbs::Thumbnail>;
 
+    /// [`Self::file_icon`] for a file known to have been written over since its icon was last
+    /// read: where the system keeps icons it made by name and would give the old one back, the
+    /// icon is read from the file again (#2256).
+    fn file_icon_again(&self, path: &Path, size: u32) -> Option<arke_core::thumbs::Thumbnail> {
+        self.file_icon(path, size)
+    }
+
     /// The icon Windows has for files of type `ext` (lowercase, no dot) from the program
     /// registered for it; `None` when none is registered (the theme icon stays). Reads no file.
     /// `px` is the physical size it will be drawn at (the system's own frame for it is used when
@@ -1682,6 +1716,12 @@ pub(crate) trait Shell: Send + Sync + 'static {
     fn packaged_item_types(&self, _clsid: &str) -> Vec<String> {
         Vec::new()
     }
+    /// Whether the COM class `clsid` (`{...}`) of a context menu extension or a packaged app's
+    /// command is registered on this PC, which an uninstalled program no longer is. `true` where
+    /// that can't be told: a row is only taken out of the menu on a sure "no". Background thread.
+    fn com_class_registered(&self, _clsid: &str) -> bool {
+        true
+    }
     /// Every packaged app's context menu command (`{...}`) registered for item kind `kind`
     /// (`win_packaged::commands`). Background thread.
     fn packaged_commands(&self, _kind: &str) -> Vec<String> {
@@ -1825,6 +1865,13 @@ pub(crate) trait Shell: Send + Sync + 'static {
         let _ = path;
         Err(ShellError::Unsupported)
     }
+    /// Where the system keeps what [`Shell::recent_files`] and [`Shell::quick_access_pinned`]
+    /// read, to watch it: the folder of the recent files' shortcuts, and the file File
+    /// Explorer's Quick Access pins are kept in. `None` where they aren't files (they are then
+    /// read again each time Arke's window is activated). Background thread.
+    fn recent_items_paths(&self) -> Option<(PathBuf, PathBuf)> {
+        None
+    }
     /// Which physical drive `path` is on, for the operation queue: jobs on the same key run one
     /// after another. The default is the volume (`E:`, or `\\server\share` for network shares). Background thread.
     fn drive_key(&self, path: &Path) -> String {
@@ -1940,6 +1987,11 @@ pub(crate) trait Shell: Send + Sync + 'static {
         let _ = (path, owner);
         Err(ShellError::Unsupported)
     }
+    /// Whether [`Self::set_default_app`] works here: Properties offers "Change..." only then. The
+    /// Linux desktops have no chooser for a type's default app that a program can ask for.
+    fn sets_default_app(&self) -> bool {
+        cfg!(windows)
+    }
     fn open_terminal(&self, dir: &Path) -> Result<(), ShellError> {
         let _ = dir;
         Err(ShellError::Unsupported)
@@ -1995,6 +2047,13 @@ pub(crate) trait Shell: Send + Sync + 'static {
     fn net_connect(&self, request: &NetConnect) -> Result<Option<u32>, ShellError> {
         let _ = request;
         Err(ShellError::Unsupported)
+    }
+    /// Whether [`Self::net_connect`] works here: "Add network location" offers a shared folder
+    /// (SMB) only then, and `smb://` or `\\server\share` typed in the path bar says so when it
+    /// doesn't. Only Windows connects to SMB shares itself; elsewhere a share the system has
+    /// mounted is listed under Network.
+    fn connects_smb(&self) -> bool {
+        cfg!(windows)
     }
     /// Disconnects a network drive (`Z:\`). Background thread.
     fn net_disconnect(&self, drive: &Path) -> Result<(), ShellError> {
@@ -2183,5 +2242,14 @@ mod direct_verb_tests {
         assert_eq!(direct_verb_target(&[]), None);
         let two = [PathBuf::from(r"C:\a"), PathBuf::from(r"C:\b")];
         assert_eq!(direct_verb_target(&two), None);
+    }
+
+    /// A command the shell lacks (Choose another app, Change...) says so in words of its own, not
+    /// the ones of Undo (#2306).
+    #[test]
+    fn an_unsupported_command_has_a_text_of_its_own() {
+        let text = ShellError::Unsupported.to_string();
+        assert_eq!(text, t!("error.unsupported"));
+        assert!(!text.is_empty() && !text.contains("Undo"), "{text}");
     }
 }

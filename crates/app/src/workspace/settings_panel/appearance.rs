@@ -15,8 +15,8 @@ use gpui::{
 use rust_i18n::t;
 
 use super::rows::{
-    OptionFont, Ui, card, choice, choice_with, expander, row, row_over, set, sub_row, sub_row_with,
-    switch, text_button,
+    OptionFont, Ui, card, choice, choice_with, expander, readable, row, row_over, set, sub_row,
+    sub_row_with, switch, text_button,
 };
 use super::tiles::{
     Held, THEME_TILE, mode_tiles, pick, radio_group, swatch, swatch_ring, swatch_size,
@@ -650,7 +650,7 @@ fn background_body(
                     div()
                         .text_size(theme::fs_12())
                         .text_color(theme::text_subtle())
-                        .child(t!("settings.background_hint").into_owned()),
+                        .child(readable(t!("settings.background_hint").into_owned())),
                 ),
         );
     let opacity = s.background_opacity.min(100);

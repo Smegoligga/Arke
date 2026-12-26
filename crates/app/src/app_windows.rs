@@ -137,17 +137,58 @@ pub(crate) fn last_window(cx: &App) -> Option<gpui::WindowHandle<Workspace>> {
         .filter_map(|w| w.downcast::<Workspace>())
         .filter(|w| w.read_with(cx, |ws, _| !ws.is_picker()).unwrap_or(false))
         .collect();
-    let last = cx
-        .try_global::<workspace::LastActiveWindow>()
-        .and_then(|l| l.0)
-        .and_then(|w| w.downcast::<Workspace>());
-    pick_tab_host(&windows, last)
+    pick_tab_host(&windows, last_active(cx), |_| true)
 }
 
-/// `last` if it is still open, otherwise the newest window.
-fn pick_tab_host<H: Copy + PartialEq>(windows: &[H], last: Option<H>) -> Option<H> {
-    last.filter(|l| windows.contains(l))
-        .or_else(|| windows.last().copied())
+/// The Arke window a request from outside reuses (a folder from another program, Win+E, Arke
+/// started again, the "Search this PC" key): the one used last, else the newest, of those on the
+/// virtual desktop in use. `None` when none is there: the request opens a window on this desktop,
+/// as File Explorer does, instead of switching to another desktop (#664).
+pub(crate) fn last_window_here(cx: &mut App) -> Option<gpui::WindowHandle<Workspace>> {
+    let windows: Vec<_> = cx
+        .windows()
+        .into_iter()
+        .filter_map(|w| w.downcast::<Workspace>())
+        .collect();
+    let last = last_active(cx);
+    let refs: Vec<Option<crate::shell::WindowRef>> = windows
+        .iter()
+        .map(|w| {
+            w.update(cx, |_, window, _| crate::shell::window_ref(window))
+                .ok()
+                .flatten()
+        })
+        .collect();
+    // One question for all the windows that have a handle; one without counts as here.
+    let known: Vec<_> = refs.iter().flatten().copied().collect();
+    let mut answers = platform::sys::on_current_desktop(&known).into_iter();
+    let here: Vec<bool> = refs
+        .iter()
+        .map(|r| r.is_none() || answers.next().unwrap_or(true))
+        .collect();
+    pick_tab_host(&windows, last, |w| {
+        windows
+            .iter()
+            .position(|&open| open == w)
+            .is_none_or(|ix| here[ix])
+    })
+}
+
+/// The window used last, as far as Arke knows (it may be closed since).
+fn last_active(cx: &App) -> Option<gpui::WindowHandle<Workspace>> {
+    cx.try_global::<workspace::LastActiveWindow>()
+        .and_then(|l| l.0)
+        .and_then(|w| w.downcast::<Workspace>())
+}
+
+/// `last` if it is still open and `here`, otherwise the newest window that is.
+fn pick_tab_host<H: Copy + PartialEq>(
+    windows: &[H],
+    last: Option<H>,
+    here: impl Fn(H) -> bool,
+) -> Option<H> {
+    last.filter(|&l| windows.contains(&l) && here(l))
+        .or_else(|| windows.iter().rev().copied().find(|&w| here(w)))
 }
 
 /// Brings Arke's window to the front, even when another program owns the foreground (a window
@@ -239,10 +280,11 @@ pub(crate) fn open_explorer_window(
     let first_window = cx.windows().is_empty();
     let (last, sessions, pinned, place, remembered, single_window, loaded) = {
         let store = settings::SettingsStore::global(cx).read(cx);
+        let state = store.state.get();
         let start = update::start_location(store.settings.start_location);
         let last =
             (asked.is_none() && store.loaded && start == settings::StartLocation::LastFolder)
-                .then(|| store.settings.recent.first().cloned())
+                .then(|| state.recent.first().cloned())
                 .flatten();
         // Restore the last session only when no other window exists, otherwise each new window
         // would duplicate it. Read before any window opens and saves its own tabs over it.
@@ -251,7 +293,7 @@ pub(crate) fn open_explorer_window(
             && bench.is_none()
             && start == settings::StartLocation::LastSession
         {
-            store.settings.last_windows()
+            state.last_windows()
         } else {
             Vec::new()
         };
@@ -261,13 +303,15 @@ pub(crate) fn open_explorer_window(
             && first_window
             && bench.is_none()
             && start != settings::StartLocation::LastSession)
-            .then(|| store.settings.last_pinned_tabs())
+            .then(|| state.last_pinned_tabs())
             .filter(|s| !s.tabs.is_empty());
         // Window position: the first window uses the last one; later windows go beside the one in
         // use (`later_window_bounds`).
         let place = (first_window && bench.is_none())
-            .then(|| store.settings.window.clone())
+            .then(|| state.window.clone())
             .flatten();
+        let remembered = state.window.clone();
+        drop(state);
         if store.loaded {
             update::start_handled();
         }
@@ -276,7 +320,7 @@ pub(crate) fn open_explorer_window(
             sessions,
             pinned,
             place,
-            store.settings.window.clone(),
+            remembered,
             store.settings.single_window,
             store.loaded,
         )
@@ -535,11 +579,30 @@ mod tests {
 
     #[test]
     fn folders_from_other_apps_go_to_the_window_used_last() {
-        assert_eq!(pick_tab_host(&[1, 2, 3], Some(1)), Some(1));
+        fn all<H>(_: H) -> bool {
+            true
+        }
+        assert_eq!(pick_tab_host(&[1, 2, 3], Some(1), all), Some(1));
         // The window used last was closed, or none was active yet: the newest.
-        assert_eq!(pick_tab_host(&[1, 2, 3], Some(9)), Some(3));
-        assert_eq!(pick_tab_host(&[1, 2], None), Some(2));
+        assert_eq!(pick_tab_host(&[1, 2, 3], Some(9), all), Some(3));
+        assert_eq!(pick_tab_host(&[1, 2], None, all), Some(2));
         // No window (only the notification area icon): open one.
-        assert_eq!(pick_tab_host::<u8>(&[], Some(1)), None);
+        assert_eq!(pick_tab_host::<u8>(&[], Some(1), all), None);
+    }
+
+    /// #664: Win+E on another virtual desktop reuses a window there, never one on another desktop
+    /// (which would switch desktops); with none there, a new window opens.
+    #[test]
+    fn requests_reuse_only_a_window_on_the_desktop_in_use() {
+        // Windows 1 and 3 on the desktop in use, 2 on another.
+        let here = |w: u8| w != 2;
+        assert_eq!(pick_tab_host(&[1, 2, 3], Some(1), here), Some(1));
+        // Used last on the other desktop: the newest one here instead.
+        assert_eq!(pick_tab_host(&[1, 2, 3], Some(2), here), Some(3));
+        assert_eq!(pick_tab_host(&[1, 3, 2], Some(2), here), Some(3));
+        assert_eq!(pick_tab_host(&[1, 3, 2], None, here), Some(3));
+        // Every window on another desktop: none, so the request opens one on this desktop.
+        assert_eq!(pick_tab_host(&[2], Some(2), here), None);
+        assert_eq!(pick_tab_host(&[2], None, here), None);
     }
 }

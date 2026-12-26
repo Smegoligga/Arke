@@ -54,12 +54,25 @@ pub fn undo_tracked(
         },
     }
     .into();
+    // Also over what is finished here after the engine.
+    let touched = undo.touched();
+    let _watches = arke_core::watches::hold(touched.iter().map(PathBuf::as_path));
     HIDE_PROGRESS.set(true);
     let result = undo_with(undo, owner, false, Some(&recorder));
     HIDE_PROGRESS.set(false);
     // SAFETY: recorder wraps the Recorder created above on this thread; as_impl returns it.
     let sink = unsafe { windows::core::AsImpl::<Recorder>::as_impl(&recorder) };
-    let refused: Vec<ItemFailure> = failures(sink.failed.take())
+    let failed = failures(sink.failed.take());
+    let result = match undo {
+        Undo::PutBack(items) => {
+            match super::long_retry::complete_put_back(items, result, &failed, progress) {
+                Ok(completed) => return completed,
+                Err(as_it_was) => as_it_was,
+            }
+        }
+        Undo::Remove(_) => result,
+    };
+    let refused: Vec<ItemFailure> = failed
         .into_iter()
         .filter(|f| f.reason == arke_core::failure::FailReason::NameTaken)
         .collect();
@@ -127,12 +140,7 @@ fn undo_with(
                     let now = unsafe {
                         SHCreateItemFromParsingName::<_, _, IShellItem>(PCWSTR(w.as_ptr()), None)
                     }
-                    .map_err(|e| {
-                        log::warn!("undo: {} can't be found: {e}", item.now);
-                        PlatformError::Missing {
-                            name: item.name.clone(),
-                        }
-                    })?;
+                    .map_err(|e| not_found(item, e))?;
                     // A move that merged a folder into one of the same name moved its items one by
                     // one and removed the folder they were in: it comes back for them.
                     if let Err(error) = shell_notify::make_folders(&item.parent) {
@@ -196,6 +204,20 @@ fn undo_with(
     }
 }
 
+/// An item to put back that the shell can't open.
+fn not_found(item: &PutBack, error: windows::core::Error) -> PlatformError {
+    log::warn!("undo: {} can't be found: {error}", item.now);
+    if long_path::engine_cannot_take(Path::new(&item.now)) {
+        return PlatformError::Path {
+            path: PathBuf::from(&item.now),
+            source: error.into(),
+        };
+    }
+    PlatformError::Missing {
+        name: item.name.clone(),
+    }
+}
+
 /// Splits `items` into sequential waves whose source (`now`) and target (`parent/name`) paths are
 /// mutually disjoint. Independent moves/recycles stay in one wave; bulk-rename chains and swap
 /// cycles flush between waves so each intermediate temp path exists when the next wave runs.
@@ -230,9 +252,10 @@ fn put_back_waves(items: &[PutBack]) -> Vec<&[PutBack]> {
 /// Puts `item` back by renaming it with `\\?\` paths when where it is, or where it goes back to, is
 /// past `MAX_PATH` (#645): the shell can't take such a path on a share, and on a drive the engine
 /// would work by 8.3 names. Returns whether it was handled here; one that goes back to another
-/// volume is left to the engine, which copies. A name taken now is refused, never replaced, as the
-/// sink refuses it for the engine ([`guard`](super::guard)); that and any other failure go to
-/// `failed`, and what was put back to `moved`, for the shell.
+/// volume is left to the engine, which copies, and to
+/// [`complete_put_back`](super::long_retry::complete_put_back) after it. A name taken now is
+/// refused, never replaced, as the sink refuses it for the engine ([`guard`](super::guard)); that
+/// and any other failure go to `failed`, and what was put back to `moved`, for the shell.
 fn put_back_directly(
     item: &PutBack,
     failed: &mut Vec<ItemFailure>,

@@ -5,7 +5,7 @@
 
 use std::cell::Cell;
 
-use gpui::{AnyElement, ClickEvent, Context, SharedString, div, prelude::*};
+use gpui::{AnyElement, ClickEvent, Context, div, prelude::*};
 use rust_i18n::t;
 
 use super::registry;
@@ -129,7 +129,7 @@ pub(super) fn end() {
 }
 
 /// A row's name, with "New" after it when it is a setting this fork adds.
-pub(super) fn with_badge(title: SharedString) -> AnyElement {
+pub(super) fn with_badge(title: impl IntoElement) -> AnyElement {
     if !BADGE.replace(false) {
         return title.into_any_element();
     }

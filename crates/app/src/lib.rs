@@ -25,6 +25,8 @@
 //!   arke --shell-host           (internal) hidden context menu process, see `shell_host.rs`
 //!   arke --thumb-host           (internal) hidden video thumbnail process, see `thumb_host.rs`
 //!   arke --video-host           (internal) hidden process playing Quick Look's videos, see `video_host.rs`
+//!   arke --phone-host           (internal) hidden process reaching phones and other portable
+//!                               devices, see `phone_host.rs`
 //!   arke --pick-file            (internal) one file dialog for Settings, see `platform/src/windows/picker.rs`
 //!   arke --admin-helper         (internal, Linux, started by pkexec as root) runs one operation as
 //!                               administrator, see `platform/linux/admin.rs`
@@ -92,6 +94,7 @@ mod crashlog;
 mod demo_phone;
 mod disk_turns;
 mod drive_check;
+mod droppable;
 mod explorer;
 mod external;
 mod file_icons;
@@ -104,13 +107,17 @@ mod fresh_redraw;
 mod global_hotkey;
 mod global_search;
 mod home;
+#[cfg(windows)]
+mod host_pipe;
 mod instance;
 mod key_reorder;
+mod known_places;
 mod layout;
 #[cfg(windows)]
 mod legacy_tools;
 mod localized;
 mod locked_drives;
+mod low_memory;
 mod media;
 mod media_budget;
 mod menu_layout;
@@ -127,6 +134,8 @@ mod op_queue;
 mod open_request;
 mod page_filter;
 mod palette;
+#[cfg(windows)]
+mod phone_host;
 // Where Arke keeps its files; part of the platform layer (`platform/src/paths.rs`)
 use platform::paths;
 mod place_icons;
@@ -136,6 +145,7 @@ mod prefs;
 mod press_guard;
 mod properties;
 mod quick_access;
+mod recent_watch;
 mod recycle_bin;
 mod redraw;
 mod remote_shell;
@@ -143,15 +153,18 @@ mod remote_shell;
 mod replace_install;
 mod resident;
 mod resident_service;
+mod resource_growth;
 mod saved_workspaces;
 mod search_history;
 mod session;
+mod session_state;
 mod settings;
 mod shelf;
 mod shell;
 #[cfg(windows)]
 mod shell_host;
 mod spring;
+mod startup_wait;
 mod texts;
 #[cfg(windows)]
 mod thumb_host;
@@ -192,7 +205,9 @@ use crate::api_host::{run_api_cli, start_api};
 use crate::app_windows::open_explorer;
 use crate::assets::Assets;
 use crate::bench::Bench;
-use crate::child_hosts::{prewarm_shell_host, run_shell_host, run_thumb_host, run_video_host};
+use crate::child_hosts::{
+    prewarm_shell_host, run_phone_host, run_shell_host, run_thumb_host, run_video_host,
+};
 use crate::cli::{Args, BenchArg, edit_label, parse_args, text_args};
 use crate::explorer::Services;
 use crate::follow_settings::{
@@ -410,7 +425,7 @@ fn hand_to_explorer(target: &str) {
     reason = "Startup order (args, handoff to the resident process, window, settings-driven pieces) reads best top to bottom in one place"
 )]
 fn app_main(mut args: Args) {
-    if run_shell_host() || run_thumb_host() || run_video_host() {
+    if run_shell_host() || run_thumb_host() || run_video_host() || run_phone_host() {
         return;
     }
     // Launched by the old version (auto-update): wait for it to exit before taking over residency.
@@ -461,6 +476,17 @@ fn app_main(mut args: Args) {
                 other.display()
             ),
         }
+        return;
+    }
+    // Opening a window would end the program without a word (#2352). Before this copy becomes the
+    // resident one, which others would wait for while the message is up.
+    #[cfg(windows)]
+    if platform::sys::too_old_for_windows() {
+        log::error!("this Windows is too old for Arke's windows");
+        if !args.background && !args.embedding {
+            uninstall::message_box(&rust_i18n::t!("start.too_old"), false, true);
+        }
+        crashlog::flush(Duration::from_millis(200));
         return;
     }
     // Started by Inno Setup with Windows' RedirectionGuard on (#406): start again through the
@@ -748,6 +774,8 @@ fn app_main(mut args: Args) {
             });
             update_quiet::mark_resident(resident, background);
             cx.on_app_quit(|cx| {
+                // Before the update goes in, which uses up why Arke quits.
+                platform::takeover::give_back_on_quit(update_quiet::quit_reason(), cx);
                 update_quiet::on_quit(cx);
                 explorer::preview_plugins::shutdown_all_workers();
                 platform::sys::before_quit();
@@ -763,6 +791,8 @@ fn app_main(mut args: Args) {
                 if let Ok(Some(file)) = pending_rx.recv_async().await {
                     cx.update(|cx| update_quiet::restore(file, cx));
                 }
+                // Hourly (`update::CHECK_EVERY_SECS` says why): nothing tells this PC that a
+                // release came out, so there is no event to wait for instead.
                 loop {
                     cx.update(update::auto_check);
                     cx.background_executor()
@@ -807,6 +837,8 @@ fn app_main(mut args: Args) {
             }
         }
         if !benchmarking {
+            // After the first window: gives caches back when the system is short of memory.
+            low_memory::watch(cx);
             prewarm_shell_host();
             // What the system drive's Recycle Bin holds, for the first delete (#379).
             platform::sys::warm_up_recycle_bin();

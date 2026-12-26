@@ -194,7 +194,7 @@ pub(crate) struct Properties {
     services: Services,
     /// The search index, which answers a folder's space at once when it follows its drive live
     /// (`IndexService::usage_below`); otherwise the folder is walked.
-    index: Option<Arc<arke_core::index_service::IndexService>>,
+    index: Option<Arc<arke_core::index_service::IndexSet>>,
     /// How long reading each drive's file table took before (`Settings::mft_list`).
     table_times: std::collections::BTreeMap<String, crate::settings::TableTime>,
     focus: FocusHandle,
@@ -298,7 +298,8 @@ impl Properties {
         let input_focus = name_input.read(cx).focus_handle(cx);
         let user_sized = SettingsStore::global(cx)
             .read(cx)
-            .settings
+            .state
+            .get()
             .properties_window
             .as_ref()
             .is_some_and(|p| p.height.is_some());

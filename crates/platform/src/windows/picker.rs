@@ -153,7 +153,7 @@ pub fn pick(
         pick: pick.clone(),
     })
     .map_err(PlatformError::Encode)?;
-    let mut child = Command::new(std::env::current_exe()?)
+    let mut child = Command::new(crate::paths::own_exe()?)
         .arg(PICK_ARG)
         .env("ARKE_WINDOWS_DIALOG", "1")
         .stdin(Stdio::piped())

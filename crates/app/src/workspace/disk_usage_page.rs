@@ -1046,7 +1046,7 @@ impl Render for DiskUsageView {
 /// combines subfolder sizes with direct files in `dir`. Background thread only.
 fn run_disk_usage_scan(
     fs: &Arc<dyn arke_core::Fs>,
-    index: Option<&arke_core::index_service::IndexService>,
+    index: Option<&arke_core::index_service::IndexSet>,
     dir: &Path,
     generation: u64,
     cancel: &AtomicBool,
