@@ -665,6 +665,7 @@ fn side() -> Vec<MenuEntry> {
         side_row(t!("sidebar.hide_place"), "hide_place"),
         MenuEntry::Separator,
         side_row(t!("sidebar.disconnect_drive"), "disconnect"),
+        side_row(t!("offline.save_snapshot"), "offline_snapshot"),
         side_row(t!("sidebar.eject"), "eject"),
         side_row(t!("menu.format_drive"), "format"),
         side_row(t!("menu.disk_cleanup"), "cleanup"),

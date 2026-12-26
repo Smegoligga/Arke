@@ -192,6 +192,7 @@ pub(crate) const MENU_PREFS: &[MenuPref] = &[
     entry("rename_place", Icon::Rename, &["menu.rename"]),
     entry("hide_place", Icon::EyeOff, &["sidebar.hide_place"]),
     entry("disconnect", Icon::Power, &["sidebar.disconnect_drive"]),
+    entry("offline_snapshot", Icon::Drive, &["offline.save_snapshot"]),
     entry("eject", Icon::ArrowUp, &["sidebar.eject"]),
     entry("format", Icon::Drive, &["menu.format_drive"]),
     entry("cleanup", Icon::Trash, &["menu.disk_cleanup"]),

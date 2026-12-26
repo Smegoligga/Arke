@@ -86,6 +86,7 @@ pub(super) const fn place_entry(action: &SidebarAction) -> Option<&'static str> 
         A::RenamePlace(_) | A::RenameFavorite(_) => "rename_place",
         A::HidePlace(_) => "hide_place",
         A::DisconnectDrive(_) => "disconnect",
+        A::SaveOfflineSnapshot(_) => "offline_snapshot",
         A::EjectDrive(_) => "eject",
         A::FormatDrive(_) => "format",
         A::DiskCleanup(_) => "cleanup",
