@@ -2103,7 +2103,7 @@ mod tests {
             (
                 K::Side,
                 "new_tab - new_window open_split paste_into pin move_place rename_place hide_place \
-                 disconnect eject format cleanup search_network forget secure terminal \
+                 disconnect offline_snapshot eject format cleanup search_network forget secure terminal \
                  copy_path reveal properties - more_options - remove_recent",
             ),
         ]
@@ -2142,7 +2142,7 @@ mod tests {
             ),
             (
                 K::Side,
-                "new_tab - pin move_place rename_place hide_place disconnect eject format \
+                "new_tab - pin move_place rename_place hide_place disconnect offline_snapshot eject format \
                  cleanup search_network forget secure terminal - new_window open_split \
                  paste_into copy_path reveal properties - more_options - remove_recent",
             ),
@@ -2190,7 +2190,7 @@ mod tests {
             (
                 K::Side,
                 "new_tab - new_window open_split paste_into copy_path reveal terminal \
-                 - pin move_place rename_place hide_place disconnect eject format cleanup \
+                 - pin move_place rename_place hide_place disconnect offline_snapshot eject format cleanup \
                  search_network forget secure properties - more_options - remove_recent",
             ),
         ]
