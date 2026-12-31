@@ -102,6 +102,11 @@ pub(crate) const fn is_foreground(_window: WindowRef) -> bool {
     false
 }
 
+/// Whether the calling app is foreground: false off Windows.
+pub(crate) const fn owner_in_foreground(_owner: isize) -> bool {
+    false
+}
+
 /// Whether any window of this app is foreground: false off Windows.
 pub(crate) const fn app_in_foreground() -> bool {
     false

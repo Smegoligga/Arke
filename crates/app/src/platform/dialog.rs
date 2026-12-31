@@ -107,12 +107,14 @@ pub(crate) fn register_machine() -> std::io::Result<()> {
 #[cfg(not(windows))]
 pub(crate) use super::port::dialog::{
     app_in_foreground, enable_window, hand_foreground, is_foreground, monitor_of_window,
-    owner_is_topmost, raise_above_owner, set_owner, set_topmost, window_exists,
+    owner_in_foreground, owner_is_topmost, raise_above_owner, set_owner, set_topmost,
+    window_exists,
 };
 #[cfg(windows)]
 pub(crate) use super::windows::dialog_window::{
     app_in_foreground, enable_window, hand_foreground, is_foreground, monitor_of_window,
-    owner_is_topmost, raise_above_owner, set_owner, set_topmost, window_exists,
+    owner_in_foreground, owner_is_topmost, raise_above_owner, set_owner, set_topmost,
+    window_exists,
 };
 
 #[cfg(all(test, windows))]

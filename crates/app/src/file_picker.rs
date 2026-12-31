@@ -95,7 +95,7 @@ pub(crate) struct PickSession {
     /// caller's suggested filename until the user actually picks another item).
     touched: Cell<bool>,
     /// Inline validation error shown in the bottom strip (clears on typing or navigation).
-    error: RefCell<Option<String>>,
+    pub(crate) error: RefCell<Option<String>>,
     /// Pending overwrite confirmation path when saving over an existing file.
     overwrite_target: RefCell<Option<PathBuf>>,
     /// Focus scope for the overwrite confirmation dialog.
@@ -330,6 +330,9 @@ fn apply_sync(
             .map_or_else(|| name.clone(), |n| n.to_string_lossy().into_owned());
         if !clean.trim().is_empty() {
             show_name(&session, clean, cx);
+            if !session.touched.get() {
+                select_name(&session, cx);
+            }
         }
     }
     if let Some(ok) = sync.ok_label {
@@ -666,7 +669,7 @@ fn open_picker_window(
             }
             let pipe_tx = cmd_cell.borrow_mut().take();
             let (initial_name, hidden_type) = name_shown(&req, req.file_name.clone(), cx);
-            let is_save = req.mode == Mode::Save;
+            let mode = req.mode;
             let placeholder: SharedString = if req.mode == Mode::Folder {
                 t!("picker.folder_name")
             } else {
@@ -767,25 +770,16 @@ fn open_picker_window(
                     let at = ws.tab_count();
                     ws.open_tab(folder, at, false, window, cx);
                 }
-                if is_save {
-                    let input = name_input.clone();
-                    // With its type left out, a dot in the name ("scan v1.2") is part of it.
-                    let whole = session.hidden_type.borrow().is_some();
-                    cx.defer_in(window, move |_, window, cx| {
-                        let focus = input.focus_handle(cx);
-                        window.focus(&focus, cx);
-                        input.update(cx, |state, cx| {
-                            let text = state.text().to_owned();
-                            let stem = text
-                                .rfind('.')
-                                .filter(|&i| i > 0 && !whole)
-                                .unwrap_or(text.len());
-                            state.select_range(0..stem, cx);
-                        });
-                    });
-                } else {
+                if mode == Mode::Folder {
                     cx.defer_in(window, |ws, window, cx| {
                         ws.focus_active(window, cx);
+                    });
+                } else {
+                    let session = Rc::clone(&session);
+                    cx.defer_in(window, move |_, window, cx| {
+                        let focus = session.name_input.focus_handle(cx);
+                        window.focus(&focus, cx);
+                        select_name(&session, cx);
                     });
                 }
                 ws
@@ -837,19 +831,26 @@ fn open_picker_window(
 
     // Background-spawned callers (such as Chromium file dialog helpers) may briefly delay
     // foreground transfer: retry bringing the picker forward until either the picker or another
-    // Arke window holds focus.
+    // Arke window holds focus. The calling app may still take the keyboard back while it gets ready
+    // to wait, so what is typed would not reach the File name box: that is undone too.
     cx.spawn(async move |cx| {
-        for ms in [50u64, 250, 600] {
+        let mut was_in_front = false;
+        for ms in [50u64, 100, 150, 300, 600] {
             cx.background_executor()
                 .timer(Duration::from_millis(ms))
                 .await;
             let Some(hwnd) = shown_ref.get() else {
                 break;
             };
-            if !platform::dialog::window_exists(hwnd.raw())
-                || platform::dialog::is_foreground(hwnd)
-                || platform::dialog::app_in_foreground()
-            {
+            if !platform::dialog::window_exists(hwnd.raw()) {
+                break;
+            }
+            if platform::dialog::is_foreground(hwnd) || platform::dialog::app_in_foreground() {
+                was_in_front = true;
+                continue;
+            }
+            if was_in_front && !platform::dialog::owner_in_foreground(owner) {
+                // The user went on to another program.
                 break;
             }
             platform::sys::bring_to_front(hwnd, None);
@@ -1018,6 +1019,20 @@ fn show_name(s: &PickSession, name: String, cx: &mut App) {
     s.names.put(&shown);
     s.name_input
         .update(cx, |input, cx| input.set_text(shown, cx));
+}
+
+/// Selects the name in the box, without its type, so typing replaces it.
+fn select_name(s: &PickSession, cx: &mut App) {
+    // With its type left out, a dot in the name ("scan v1.2") is part of it.
+    let whole = s.hidden_type.borrow().is_some();
+    s.name_input.update(cx, |state, cx| {
+        let text = state.text().to_owned();
+        let stem = text
+            .rfind('.')
+            .filter(|&i| i > 0 && !whole)
+            .unwrap_or(text.len());
+        state.select_range(0..stem, cx);
+    });
 }
 
 /// The name a Save window takes from the file `path` picked in it: its path below the folder shown
@@ -1353,6 +1368,7 @@ fn resolve_accept_open(q: &AcceptQuery, local_dir: Option<&Path>) -> AcceptOutco
         .iter()
         .filter_map(|name| resolve_target(local_dir, name))
         .filter(|p| !arke_core::site::off_disk(p))
+        .map(|p| with_its_type(&p, q).unwrap_or(p))
         .collect();
     if targets.is_empty() && local_dir.is_none() {
         return AcceptOutcome::Error(AcceptError::ChooseFolderFirst);
@@ -1374,6 +1390,45 @@ fn resolve_accept_open(q: &AcceptQuery, local_dir: Option<&Path>) -> AcceptOutco
         paths,
         is_folder: false,
     }
+}
+
+/// The file `typed` names without its type, as the list shows names while extensions are hidden:
+/// one of the types to choose from, the chosen ones first, else the only file of that name. `None`
+/// when `typed` exists itself or there is no such file.
+fn with_its_type(typed: &Path, q: &AcceptQuery) -> Option<PathBuf> {
+    let name = typed.file_name()?.to_str()?;
+    if typed.exists() {
+        return None;
+    }
+    // Also for all files, which name no types: what is there decides.
+    let dir = typed.parent()?;
+    let mut found: Vec<PathBuf> = std::fs::read_dir(dir)
+        .ok()?
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|path| {
+            path.file_stem()
+                .and_then(|stem| stem.to_str())
+                .is_some_and(|stem| stem.to_lowercase() == name.to_lowercase())
+                && path.is_file()
+        })
+        .collect();
+    let of_type = |types: &str, found: &[PathBuf]| {
+        types
+            .split(';')
+            .filter_map(|p| p.trim().strip_prefix("*."))
+            .find_map(|ext| found.iter().find(|p| has_ext(p, ext)).cloned())
+    };
+    of_type(&q.spec, &found)
+        .or_else(|| of_type(&q.types, &found))
+        .or_else(|| (found.len() == 1).then(|| found.remove(0)))
+}
+
+/// Whether `path` ends in the type `ext`.
+fn has_ext(path: &Path, ext: &str) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case(ext))
 }
 
 fn resolve_accept_save(

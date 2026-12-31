@@ -149,6 +149,8 @@ pub(crate) fn last_window_here(cx: &mut App) -> Option<gpui::WindowHandle<Worksp
         .windows()
         .into_iter()
         .filter_map(|w| w.downcast::<Workspace>())
+        // An Open or Save window belongs to the program that asked for it.
+        .filter(|w| w.read_with(cx, |ws, _| !ws.is_picker()).unwrap_or(false))
         .collect();
     let last = last_active(cx);
     let refs: Vec<Option<crate::shell::WindowRef>> = windows

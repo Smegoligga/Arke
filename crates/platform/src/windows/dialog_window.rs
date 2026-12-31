@@ -141,6 +141,24 @@ pub fn is_foreground(window: WindowRef) -> bool {
     front == raw_hwnd(window.raw())
 }
 
+/// Whether the program `owner` belongs to has the foreground.
+pub fn owner_in_foreground(owner: isize) -> bool {
+    if owner == 0 {
+        return false;
+    }
+    // SAFETY: plain Win32 query.
+    let front = unsafe { GetForegroundWindow() };
+    if front.0.is_null() {
+        return false;
+    }
+    let (mut front_pid, mut owner_pid) = (0u32, 0u32);
+    // SAFETY: a valid out pointer; a window closed since leaves it 0.
+    unsafe { GetWindowThreadProcessId(front, Some(&raw mut front_pid)) };
+    // SAFETY: as above.
+    unsafe { GetWindowThreadProcessId(raw_hwnd(owner), Some(&raw mut owner_pid)) };
+    front_pid != 0 && front_pid == owner_pid
+}
+
 /// Whether any window owned by this Arke process is currently in the foreground.
 pub fn app_in_foreground() -> bool {
     // SAFETY: plain Win32 query.

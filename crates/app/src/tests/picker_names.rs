@@ -490,11 +490,11 @@ fn escape_closes_the_names_first(cx: &mut TestAppContext) {
 #[gpui::test]
 fn enter_without_a_row_opens_what_is_typed(cx: &mut TestAppContext) {
     let mut p = picker(cx, stl(Mode::Open));
-    p.type_name("jaw");
+    p.type_name("jaws");
     p.keys("enter");
-    p.wait("the error", |p| p.offers().is_empty());
+    p.wait("the error", |p| p.session().error.borrow().is_some());
     assert!(!p.closed());
-    assert_eq!(p.name(), "jaw", "no such file");
+    assert_eq!(p.name(), "jaws", "no such file");
     p.type_name("arch.stl");
     p.keys("enter");
     assert_eq!(picked(&p.answer()), "arch.stl");
@@ -792,4 +792,88 @@ fn a_large_folder(cx: &mut TestAppContext) {
     assert_eq!(p.name(), "1199");
     p.keys("ctrl-a backspace");
     assert_eq!(p.list().len(), 12_000);
+}
+
+/// The File name box has the keyboard as the window opens, with the suggested name selected, so
+/// it can be typed right away; in a folder window the list has it.
+#[gpui::test]
+fn the_name_box_has_the_keyboard_at_first(cx: &mut TestAppContext) {
+    for (mode, in_box) in [
+        (Mode::Open, true),
+        (Mode::Save, true),
+        (Mode::Folder, false),
+    ] {
+        let req = Request {
+            file_name: if mode == Mode::Save {
+                "bite.stl".into()
+            } else {
+                String::new()
+            },
+            ..stl(mode)
+        };
+        let p = picker(cx, req);
+        p.cx.run_until_parked();
+        let input = p.session().name_input.clone();
+        let focused =
+            p.cx.update(|window, cx| input.focus_handle(cx).is_focused(window));
+        assert_eq!(focused, in_box, "{mode:?}");
+        if mode == Mode::Save {
+            p.cx.simulate_input("x");
+            assert_eq!(p.name(), "x.stl");
+        }
+        p.cx.update(|window, _| window.remove_window());
+        p.cx.run_until_parked();
+    }
+}
+
+/// A name typed without its type opens the file the list shows under that name, whatever dots
+/// are in it.
+#[gpui::test]
+fn a_name_without_its_type_opens_the_file(cx: &mut TestAppContext) {
+    let mut p = picker_of(
+        cx,
+        stl(Mode::Open),
+        &[],
+        &["C.Case1.stl", "C.Case12.stl", "C.Case1.txt"],
+    );
+    p.type_name("c.case1");
+    p.keys("enter");
+    assert!(picked(&p.answer()).ends_with("C.Case1.stl"));
+}
+
+/// Arke started again while an Open window is up opens a window of its own: the Open window is the
+/// calling program's, and a tab added there looked as if nothing had opened.
+#[gpui::test]
+fn arke_opens_beside_an_open_window(cx: &mut TestAppContext) {
+    let p = picker(cx, stl(Mode::Open));
+    let services = Services {
+        fs: Arc::clone(&p.fs) as Arc<dyn arke_core::fs::Fs>,
+        shell: Arc::new(FakeShell::default()),
+        remotes: crate::remote_shell::test_remotes(),
+    };
+    let root = p.root.clone();
+    let asked = crate::instance::OpenRequest {
+        path: Some(root),
+        bench: None,
+        bench_out: None,
+        launched_unix_ms: 0,
+        page: None,
+        new_window: false,
+        from_handler: false,
+    };
+    p.cx.cx.update(|cx| {
+        assert!(crate::open_request::handle_open(
+            cx,
+            &services,
+            asked,
+            Instant::now()
+        ));
+    });
+    p.cx.run_until_parked();
+    assert_eq!(p.ws.read_with(p.cx, |ws, _| ws.tab_count()), 1);
+    let windows = p.cx.windows();
+    let windows = windows
+        .iter()
+        .filter(|w| w.downcast::<Workspace>().is_some());
+    assert_eq!(windows.count(), 2);
 }

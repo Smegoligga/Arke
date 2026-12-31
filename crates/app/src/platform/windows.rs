@@ -3422,6 +3422,7 @@ fn raise(hwnd: isize, also: Option<u32>) -> bool {
                 started.elapsed().as_millis(),
                 window_class(front)
             );
+            show_above(target);
             return false;
         }
         // Start closes by itself in the first tries, or stays (#1824).
@@ -3429,6 +3430,27 @@ fn raise(hwnd: isize, also: Option<u32>) -> bool {
             close_start();
         }
         std::thread::sleep(RAISE_RETRY_AFTER);
+    }
+}
+
+/// Puts Arke's window above the others when Windows won't let it take the keyboard: it is seen
+/// then, where it stayed behind the window in front as if nothing had opened.
+fn show_above(target: windows::Win32::Foundation::HWND) {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GWL_EXSTYLE, GetWindowLongPtrW, HWND_NOTOPMOST, HWND_TOPMOST, SWP_ASYNCWINDOWPOS,
+        SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowPos, WS_EX_TOPMOST,
+    };
+    // SAFETY: a plain Win32 query on Arke's own window.
+    let style = unsafe { GetWindowLongPtrW(target, GWL_EXSTYLE) } as u32;
+    if style & WS_EX_TOPMOST.0 != 0 {
+        return;
+    }
+    for place in [HWND_TOPMOST, HWND_NOTOPMOST] {
+        let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS;
+        // SAFETY: changes only where Arke's own window is among the others.
+        if let Err(err) = unsafe { SetWindowPos(target, Some(place), 0, 0, 0, 0, flags) } {
+            log::info!("window to front: not shown above the others: {err}");
+        }
     }
 }
 
