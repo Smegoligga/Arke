@@ -6,7 +6,7 @@
 //! thumbnail providers (third-party shell extensions). An STA is initialized on the
 //! caller's background thread.
 
-use std::path::{Component, Path, Prefix};
+use std::path::{Component, Path, PathBuf, Prefix};
 
 use arke_core::thumbs::{Thumbnail, decode_thumbnail};
 use windows::Win32::Foundation::SIZE;
@@ -142,7 +142,7 @@ fn system_scale() -> f32 {
 }
 
 /// Largest icon frame Windows keeps (the `.ico` format's largest).
-const LARGEST_ICON: u32 = 256;
+pub(crate) const LARGEST_ICON: u32 = 256;
 
 /// The icon at `index` in an icon file or a program's resources (`.ico`, `.icl`, `.dll`, `.exe`;
 /// a negative index is a resource id, as `desktop.ini`'s `IconResource` writes it), `px` pixels
@@ -213,6 +213,40 @@ pub fn default_app_icon(ext: &str, px: u32) -> Option<Thumbnail> {
         return None;
     }
     resource_icon(Path::new(&file), index, px)
+}
+
+/// Where the icon of a file type comes from, as its default app registered it.
+pub(crate) enum TypeIcon {
+    /// This icon of this file.
+    File(PathBuf, i32),
+    /// A file that is gone: the app was moved or removed.
+    Gone,
+    /// The app names none, as one picked by hand in "Open with" doesn't: its own icon.
+    App(Option<Thumbnail>),
+    /// In a package, or each file has its own.
+    Elsewhere,
+}
+
+/// Looks up [`TypeIcon`] for type `ext` (lowercase, no dot); an app's own icon is about `px` pixels
+/// wide. Reads the registry each time: Windows' answer for a process can go on naming the app that
+/// was the default when it was first asked. Background thread.
+pub(crate) fn type_icon_source(ext: &str, px: u32) -> TypeIcon {
+    use windows::Win32::UI::Shell::ASSOCSTR_DEFAULTICON;
+    let Some(reference) = association_string(ext, ASSOCSTR_DEFAULTICON) else {
+        return TypeIcon::App(default_app_icon(ext, px));
+    };
+    if reference.contains("%1") || reference.starts_with('@') {
+        return TypeIcon::Elsewhere;
+    }
+    let (file, index) = split_icon_reference(&reference);
+    let file = PathBuf::from(crate::windows::shell_new::expand(file));
+    if !file.is_absolute() {
+        TypeIcon::Elsewhere
+    } else if file.is_file() {
+        TypeIcon::File(file, index)
+    } else {
+        TypeIcon::Gone
+    }
 }
 
 /// The app is File Explorer itself (its compressed folders open .zip, and on recent Windows .7z

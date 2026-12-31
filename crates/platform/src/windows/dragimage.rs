@@ -33,7 +33,9 @@ use windows::core::{Interface, Owned, PCWSTR, w};
 
 use crate::types::DragImage;
 use crate::windows::fileops::Com;
-use crate::windows::icons::{file_icon, icon_pixels};
+use crate::windows::icons::{
+    LARGEST_ICON, TypeIcon, file_icon, icon_pixels, resource_icon, type_icon_source,
+};
 use arke_core::wide;
 
 /// Longest side of the image, about what Explorer uses.
@@ -185,7 +187,29 @@ fn type_icon(path: &Path, is_dir: bool) -> Option<Thumbnail> {
 /// from; 0 takes the largest.
 pub fn registered_type_icon(ext: &str, px: u32) -> Option<Thumbnail> {
     let _com = Com::init().ok()?;
+    let is_link = crate::windows::icons::is_link_extension(std::ffi::OsStr::new(ext));
+    let side = if px == 0 { LARGEST_ICON } else { px };
+    let registered = if is_link {
+        None
+    } else {
+        match type_icon_source(ext, side) {
+            TypeIcon::File(file, index) => Some((file, index)),
+            TypeIcon::App(Some(icon)) => return Some(icon),
+            // Windows would show its plain program icon.
+            TypeIcon::Gone => return None,
+            TypeIcon::App(None) | TypeIcon::Elsewhere => None,
+        }
+    };
     let index = icon_index(std::ffi::OsStr::new(&format!("file.{ext}")), 0x80)?;
+    // The icon list of this process can still have the icon of the app that was the default before.
+    if let Some((file, at)) = registered
+        && let Some(listed) = list_icon(SHIL_LARGE, index)
+        && let Some(now) = resource_icon(&file, at, listed.width)
+        && !same_picture(&listed, &now)
+        && let Some(icon) = resource_icon(&file, at, side)
+    {
+        return Some(icon);
+    }
     // A type nothing registered: Windows' blank document.
     let blank = icon_index(std::ffi::OsStr::new("file.arke-unregistered-type"), 0x80)?;
     if index == blank {
@@ -196,11 +220,28 @@ pub fn registered_type_icon(ext: &str, px: u32) -> Option<Thumbnail> {
             .into_iter()
             .map(|side| list_icon(list_of_size(side), index)),
     )?;
-    if crate::windows::icons::is_link_extension(std::ffi::OsStr::new(ext)) {
+    if is_link {
         crate::windows::icons::add_link_arrow(&mut icon, px);
     }
     Some(icon)
 }
+
+/// Whether two icons show the same thing: the same size, and hardly a pixel apart where they are
+/// visible (one may have come through Windows' icon list, which rounds).
+fn same_picture(a: &Thumbnail, b: &Thumbnail) -> bool {
+    if (a.width, a.height) != (b.width, b.height) || a.rgba.len() != b.rgba.len() {
+        return false;
+    }
+    let seen = |p: &[u8; 4]| p.map(|c| u64::from(c) * u64::from(p[3]) / 255);
+    let apart: u64 = std::iter::zip(a.rgba.as_chunks::<4>().0, b.rgba.as_chunks::<4>().0)
+        .flat_map(|(a, b)| std::iter::zip(seen(a), seen(b)))
+        .map(|(a, b)| a.abs_diff(b))
+        .sum();
+    apart <= SAME_WITHIN * a.rgba.len() as u64
+}
+
+/// How far apart two pictures of one icon can be, per channel on average.
+const SAME_WITHIN: u64 = 6;
 
 /// Windows' type name for files with extension `ext` (no dot), as File Explorer's Type column
 /// has it ("AutoCAD Drawing"), but only for an extension some program registered: for any other
@@ -781,6 +822,34 @@ fn pill(width: u32, height: u32, bgr: &[u8]) -> Thumbnail {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// An icon that came through Windows' icon list is the one in the file, give or take rounding;
+    /// colors under a clear pixel don't count.
+    #[test]
+    fn the_same_icon_is_told_from_another() {
+        let icon = |pixel: [u8; 4], clear: [u8; 4]| Thumbnail {
+            width: 2,
+            height: 1,
+            rgba: [pixel, clear].concat(),
+        };
+        let listed = icon([200, 100, 40, 255], [0, 0, 0, 0]);
+        assert!(same_picture(
+            &listed,
+            &icon([203, 98, 40, 255], [90, 90, 90, 0])
+        ));
+        assert!(!same_picture(
+            &listed,
+            &icon([40, 100, 200, 255], [0, 0, 0, 0])
+        ));
+        assert!(!same_picture(
+            &listed,
+            &Thumbnail {
+                width: 1,
+                height: 2,
+                ..listed.clone()
+            }
+        ));
+    }
 
     /// Fonts register only the older `IExtractImage` thumbnailer, which Windows has on every
     /// edition; a type with no thumbnailer has neither (#777).
